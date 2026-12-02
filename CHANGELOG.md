@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.0...v1.3.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ci:** safe-qube 沒過門檻只標黃這一步 ([#45](https://github.com/jrjohn/arcana-harmonyos/issues/45)) ([6602887](https://github.com/jrjohn/arcana-harmonyos/commit/6602887d7c6b6204b5aebb51fce16eb487cf717f))
+
 ## [1.3.0](https://github.com/jrjohn/arcana-harmonyos/compare/v1.2.0...v1.3.0) (2026-11-25)
 
 
