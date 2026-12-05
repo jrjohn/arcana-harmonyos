@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.1...v1.3.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @swc/core to v1.16.30 ([#48](https://github.com/jrjohn/arcana-harmonyos/issues/48)) ([553b8d6](https://github.com/jrjohn/arcana-harmonyos/commit/553b8d6040cbc8e9db4e08147e6ee51accc9f6ab))
+
 ## [1.3.1](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.0...v1.3.1) (2026-12-02)
 
 
