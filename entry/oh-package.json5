@@ -4,7 +4,7 @@
   "description": "Arcana HarmonyOS Entry Module",
   "main": "",
   "author": "",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "dependencies": {
   }
 }
