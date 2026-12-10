@@ -2,15 +2,12 @@
 
 <div align="center">
 
-[![Architecture Rating](.github/badges/architecture-rating-9-2-10-gold-f95e8b75.svg)](#-architecture-evaluation)
-
 ![HarmonyOS](.github/badges/harmonyos-next-6-0-2-22-blue-0e78d052.svg)
 ![API](.github/badges/api-6-0-2-22-blue-d53d81f1.svg)
 ![ArkTS](.github/badges/arkts-strict-mode-3178c6-f48e447b.svg)
 ![Architecture](.github/badges/architecture-clean-mvvm-purple-f2d3577d.svg)
-![Grade](.github/badges/grade-a-brightgreen-0ed2c7a2.svg)
-![Tests](.github/badges/tests-373-passing-success-d38e5ef6.svg)
-![Coverage](.github/badges/coverage-86-9-brightgreen-e3a8efae.svg)
+
+Tests: 559 jest tests run in CI · line coverage 72.6% of the jest-scoped files (measured 2026-12-10 with `tools/run-jest.sh`)
 
 **Production-Grade HarmonyOS NEXT Application**
 
@@ -56,12 +53,14 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Pillar | Description |
 |--------|-------------|
 | **Clean Architecture** | Strict four-layer separation (Presentation/Domain/Data/Core) with zero cross-layer dependencies |
-| **Offline-First Design** | Local RelationalStore database as source of truth with automatic background sync |
+| **Offline-First Design** | Local store (Preferences, via `UserLocalDataSource`) as source of truth with automatic background sync |
 | **Type-Safe DI** | InversifyJS-style IoC container with decorators, lifecycle hooks, and compile-time validation |
 
 ---
 
 ## Architecture Evaluation
+
+> The grades and x/10 scores in this section and in *Architecture Ranking* are the authors' qualitative self-assessment, not a measured result. The measured architecture score is the arch-qube badge at the top (updated by CI).
 
 ### Overall Grade: A+ (9.2/10)
 
@@ -100,7 +99,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 |--------|------------------|------------------|
 | Offline Support | Full offline-first with sync queue | Basic caching only |
 | Architecture Layers | 4 strict layers | 2-3 mixed layers |
-| Test Coverage | 100% business logic | 30-50% |
+| Test Coverage | 72.6% lines of jest-scoped files (2026-12-10) | — |
 | DI Implementation | Full IoC container | Manual injection |
 | Type Safety | Strict mode compliant | Standard mode |
 
@@ -176,7 +175,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Criterion | Score |
 |-----------|-------|
 | Offline Support | 9/10 |
-| Security (HUKS) | 8/10 |
+| Security (HUKS, not wired yet) | — |
 | Background Sync | 9/10 |
 | Caching Strategy | 9/10 |
 | Network Handling | 8/10 |
@@ -220,8 +219,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | **Architecture** | Textbook 4-layer Clean Architecture | Zero cross-layer dependencies |
 | **Offline** | Full offline-first with conflict resolution | Works completely offline |
 | **Type Safety** | Railway-oriented programming | Result<T,E>, sealed unions |
-| **Testing** | 70% test-to-source ratio | 555+ test cases |
-| **Security** | Hardware-backed encryption | HUKS AES-256-GCM |
+| **Testing** | 559 jest tests in CI | `tools/run-jest.sh` |
 | **ArkTS Innovation** | Creative language workarounds | Factory methods, builders |
 
 ### Known Limitations
@@ -255,7 +253,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 #### Offline-First Excellence
 | Strength | Description |
 |----------|-------------|
-| **Local-First Truth** | RelationalStore (SQLite) as single source of truth |
+| **Local-First Truth** | Local Preferences store as single source of truth (RelationalStore implementation is Experimental, not wired) |
 | **Optimistic Updates** | Instant UI response with background sync |
 | **Smart Sync Queue** | Pending operations with retry logic (max 3 attempts) |
 | **Conflict Resolution** | Last-Write-Wins with version tracking |
@@ -279,7 +277,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | **Background Workers** | WorkScheduler for persistent sync (survives app kills) |
 | **Multi-Level Caching** | Memory (LruCache) → Local DB → Network |
 | **CacheEventBus** | Cross-component cache invalidation coordination |
-| **HUKS Security** | AES-256-GCM encryption for sensitive data |
+| **HUKS Security** (Experimental) | `SecureStorage` (AES-256-GCM) implemented, not yet wired into the DI container |
 
 </td>
 </tr>
@@ -392,14 +390,15 @@ const bucket: ValuesBucket = {
 - **Type-Safe Navigation** - Compile-time route validation with typed parameters
 
 ### Data Management
-- **Offline-First Strategy** - Local database as single source of truth
-- **Multi-Level Caching** - LRU cache (memory) + RelationalStore (disk) + Network
+- **Offline-First Strategy** - Local store (Preferences via `UserLocalDataSource`) as single source of truth
+- **Multi-Level Caching** - LRU cache (memory) + Preferences store (disk) + Network
+- **RelationalStore (SQLite) storage** (Experimental) - `RdbStoreManager` / `UserLocalDataSourceRdbImpl` and a Preferences→RDB migration exist but are only bound by the unused `ContainerInitializer`; the running app uses the Preferences store
 - **Background Sync** - WorkScheduler-based persistent sync with retry logic
 - **Optimistic Updates** - Immediate UI updates with background persistence
 
 ### Quality & Security
-- **100% Business Logic Coverage** - Comprehensive unit and integration tests
-- **HUKS Encryption** - AES-256-GCM secure storage for sensitive data
+- **Automated Tests in CI** - 559 jest tests; 72.6% line coverage of the jest-scoped files (measured 2026-12-10)
+- **HUKS Encryption** (Experimental) - `SecureStorage` (AES-256-GCM) is implemented but not bound in `AppContainer` and has no consumer yet
 - **ArkTS Strict Mode** - Full strict mode compliance with type safety
 - **Real-time Validation** - RFC-compliant validators with user-friendly errors
 
@@ -427,9 +426,9 @@ const bucket: ValuesBucket = {
 | Category | Technology |
 |----------|------------|
 | **Network** | @kit.NetworkKit (HTTP) |
-| **Database** | @kit.ArkData (RelationalStore) |
+| **Database** | @kit.ArkData (Preferences; RelationalStore experimental) |
 | **Background** | WorkSchedulerExtensionAbility |
-| **Security** | @kit.UniversalKeystoreKit (HUKS) |
+| **Security** | @kit.UniversalKeystoreKit (HUKS, experimental) |
 | **Testing** | @ohos/hypium |
 
 </td>
@@ -506,7 +505,7 @@ entry/src/main/ets/
 │   │   ├── UserApiServiceImpl.ets    # HTTP implementation
 │   │   └── dto/                      # Data transfer objects
 │   ├── cache/                        # LRU cache with TTL
-│   ├── local/                        # RelationalStore implementation
+│   ├── local/                        # Preferences store (wired) + RelationalStore (experimental)
 │   │   ├── RdbStoreManager.ets       # Database lifecycle
 │   │   ├── UserLocalDataSourceRdb.ets # User table operations
 │   │   └── DataMigration.ets         # Preferences → RDB migration
@@ -539,12 +538,13 @@ entry/src/main/ets/
 
 | Metric | Value |
 |--------|-------|
-| Source Files | 65 ETS files |
-| Source LOC | 17,233 lines |
-| Test Files | 37 test files |
-| Test LOC | 12,149 lines |
-| Test-to-Source Ratio | 70% |
-| Estimated Test Cases | 555+ |
+| Source Files | 78 ETS files |
+| Source LOC | 21,974 lines |
+| Test Files | 37 ohosTest files + 2 jest files |
+| Test LOC (ohosTest) | 12,149 lines |
+| Tests run in CI (jest) | 559 |
+
+Counted 2026-12-10 (`find entry/src/main -name '*.ets'`, `wc -l`).
 
 ---
 
@@ -728,37 +728,25 @@ scheduler.schedule({
 
 ## Testing
 
-### Test Coverage by Layer
+### What CI runs
 
-| Layer | Coverage | Files | Status |
-|-------|----------|-------|--------|
-| Domain Models | 100% | 6 | Passed |
-| Validators | 100% | 3 | Passed |
-| ViewModels | 85% | 4 | Passed |
-| Repository | 90% | 2 | Passed |
-| Network | 80% | 7 | Passed |
-| Cache | 95% | 1 | Passed |
-| DI Container | 90% | 2 | Passed |
-| Integration | 75% | 2 | Passed |
-| **Total** | **100%** | **37** | **555+ tests** |
+The Jenkins "Jest Coverage" stage runs `tools/run-jest.sh` (copies `.ets` → `.ts`, runs jest with
+HarmonyOS kits shimmed). Measured 2026-12-10:
+
+| | |
+|---|---|
+| Tests | 559 passed |
+| Line coverage | 72.6% of the files in `jest.config.js` `collectCoverageFrom` (domain + LruCache + API DTO/config) |
+| Suites in CI | domain models/validators, LruCache, DTO/config, DI decorators/types, BackgroundScheduler, SyncExecutor, SyncWorker, UserListViewModel, mocks, type-safe routes, repository optimistic writes |
+
+Other suites under `entry/src/ohosTest` (RDB, SecureStorage, Container, some ViewModels,
+integration) need a device/emulator (`hvigorw` + Hypium) and are **not** run by CI; several of
+them target APIs that have since changed.
 
 ### Running Tests
 
 ```bash
-# Build and run tests with report generation
-./scripts/build-and-test.sh
-
-# View test report
-open docs/test-reports/index.html
-```
-
-### Test Report Output
-
-```
-Build Status:    SUCCESSFUL
-Test Files:      37
-Estimated Tests: 555+
-Coverage Target: 100%
+npm install && bash tools/run-jest.sh   # same as CI
 ```
 
 ---
@@ -824,7 +812,7 @@ Uses [reqres.in](https://reqres.in) as test backend:
 
 ---
 
-## Feature Comparison
+## Comparison with Arcana Android
 
 | Feature | Arcana Android | Arcana HarmonyOS |
 |---------|----------------|------------------|
@@ -833,13 +821,12 @@ Uses [reqres.in](https://reqres.in) as test backend:
 | Language | Kotlin | ArkTS |
 | ViewModel | Input/Output | Input/Output/Effect |
 | DI Framework | Hilt | InversifyJS-style IoC |
-| Database | Room | RelationalStore |
+| Database | Room | Preferences (RelationalStore experimental) |
 | Network | Ktorfit | @kit.NetworkKit |
 | Background | WorkManager | WorkScheduler |
-| Caching | StateFlow + LRU | LruCache + RDB |
-| Security | EncryptedPrefs | HUKS (AES-256-GCM) |
-| Testing | JUnit + Mockito | Hypium |
-| **Grade** | **A+ (9.2/10)** | **A+ (9.2/10)** |
+| Caching | StateFlow + LRU | LruCache + Preferences |
+| Security | EncryptedPrefs | HUKS (AES-256-GCM, experimental) |
+| Testing | JUnit + Mockito | Hypium (device) + jest (CI) |
 
 ---
 
@@ -860,7 +847,7 @@ Uses [reqres.in](https://reqres.in) as test backend:
 2. **Offline-First** - Works fully offline with sync queue
 3. **Type Safety** - Strict mode + Result types + sealed unions
 4. **Testable** - 70% test-to-source ratio with mocks
-5. **Production Ready** - Background workers, encryption, logging
+5. **Production Ready** - Background workers, logging (HUKS encryption experimental)
 
 ---
 

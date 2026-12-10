@@ -19,6 +19,17 @@ import LruCacheTest from '../entry/src/ohosTest/ets/test/data/LruCache.test.ts';
 import ApiConfigTest from '../entry/src/ohosTest/ets/test/data/ApiConfig.test.ts';
 import UserDtoTest from '../entry/src/ohosTest/ets/test/data/UserDto.test.ts';
 
+// Suites that run green under the jest shim (added 2026-12-10 so README claims are backed by
+// tests CI actually executes). Other ohosTest suites target APIs that no longer exist and stay
+// device-only until they are repaired.
+import DiDecoratorsTest from '../entry/src/ohosTest/ets/test/core/di/decorators.test.ts';
+import DiTypesTest from '../entry/src/ohosTest/ets/test/core/di/types.test.ts';
+import BackgroundSchedulerTest from '../entry/src/ohosTest/ets/test/data/BackgroundScheduler.test.ts';
+import SyncExecutorTest from '../entry/src/ohosTest/ets/test/data/SyncExecutor.test.ts';
+import SyncWorkerTest from '../entry/src/ohosTest/ets/test/workers/SyncWorker.test.ts';
+import UserListViewModelTest from '../entry/src/ohosTest/ets/test/presentation/UserListViewModel.test.ts';
+import MockServicesTest from '../entry/src/ohosTest/ets/test/MockServices.test.ts';
+
 // Register all tests
 AppErrorTest();
 ResultTest();
@@ -30,3 +41,11 @@ UserValidatorTest();
 LruCacheTest();
 ApiConfigTest();
 UserDtoTest();
+
+DiDecoratorsTest();
+DiTypesTest();
+BackgroundSchedulerTest();
+SyncExecutorTest();
+SyncWorkerTest();
+UserListViewModelTest();
+MockServicesTest();

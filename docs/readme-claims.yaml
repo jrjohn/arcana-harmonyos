@@ -1,0 +1,102 @@
+# README claim -> wiring + tests ledger, checked by arch-qube rule `readme-claims` (#23).
+# Format: arcana-arch-qube docs/readme-claims.md. Tests listed here run in CI via tools/run-jest.sh.
+version: 1
+claims:
+  - id: clean-architecture
+    readme: "Four distinct layers with unidirectional dependencies"
+    wired:
+      - symbol: UserRepositoryImpl
+        from: entry/src/main/ets/core/di/AppContainer.ets
+    tests:
+      - entry/src/ohosTest/ets/test/domain/User.test.ets
+      - jest-tests/UserRepositoryOptimistic.test.ts
+  - id: mvvm-io-effect
+    readme: "Type-safe ViewModel pattern with sealed union actions"
+    wired:
+      - symbol: UserListViewModel
+    tests:
+      - entry/src/ohosTest/ets/test/presentation/UserListViewModel.test.ets
+  - id: dependency-injection
+    readme: "Full InversifyJS-style IoC container with decorators"
+    wired:
+      - symbol: Container
+        from: entry/src/main/ets/core/di/AppContainer.ets
+    tests:
+      - entry/src/ohosTest/ets/test/core/di/decorators.test.ets
+      - entry/src/ohosTest/ets/test/core/di/types.test.ets
+  - id: result-types
+    readme: "Railway-oriented programming for error handling"
+    wired:
+      - Success
+      - Failure
+    tests:
+      - entry/src/ohosTest/ets/test/domain/Result.test.ets
+  - id: type-safe-navigation
+    readme: "Compile-time route validation with typed parameters"
+    wired:
+      - symbol: UserDetailParams
+      - Routes
+    tests:
+      - jest-tests/Routes.test.ts
+  - id: offline-first
+    readme: "Local store (Preferences via `UserLocalDataSource`) as single source of truth"
+    wired:
+      - symbol: UserLocalDataSource
+        from: entry/src/main/ets/data/repository/UserRepositoryImpl.ets
+    tests:
+      - jest-tests/UserRepositoryOptimistic.test.ts
+      - offline create returns success immediately
+  - id: multi-level-caching
+    readme: "LRU cache (memory) + Preferences store (disk) + Network"
+    wired:
+      - symbol: LruCache
+        from: entry/src/main/ets/data/repository/UserRepositoryImpl.ets
+    tests:
+      - entry/src/ohosTest/ets/test/data/LruCache.test.ets
+  - id: rdb-storage
+    readme: "RelationalStore (SQLite) storage** (Experimental)"
+    status: experimental
+    tests: []
+  - id: background-sync
+    readme: "WorkScheduler-based persistent sync with retry logic"
+    wired:
+      - symbol: BackgroundScheduler
+        from: entry/src/main/ets/core/sync/SyncManager.ets
+      - symbol: SyncManager
+        from: entry/src/main/ets/core/di/AppContainer.ets
+    tests:
+      - entry/src/ohosTest/ets/test/data/BackgroundScheduler.test.ets
+      - entry/src/ohosTest/ets/test/workers/SyncWorker.test.ets
+      - entry/src/ohosTest/ets/test/data/SyncExecutor.test.ets
+  - id: optimistic-updates
+    readme: "Immediate UI updates with background persistence"
+    wired:
+      - symbol: UserRepositoryImpl
+        from: entry/src/main/ets/core/di/AppContainer.ets
+    tests:
+      - jest-tests/UserRepositoryOptimistic.test.ts
+      - offline update applies immediately
+      - offline delete succeeds and marks the row pending_delete
+  - id: tests-in-ci
+    readme: "559 jest tests; 72.6% line coverage"
+    wired:
+      - symbol: UserValidator
+    tests:
+      - jest-tests/run-all.test.ts
+  - id: huks
+    readme: "HUKS Encryption** (Experimental)"
+    status: experimental
+    tests: []
+  - id: arkts-strict
+    readme: "Full strict mode compliance with type safety"
+    wired:
+      - symbol: UserImpl
+    tests:
+      - entry/src/ohosTest/ets/test/domain/User.test.ets
+  - id: validation
+    readme: "RFC-compliant validators with user-friendly errors"
+    wired:
+      - symbol: EmailValidator
+    tests:
+      - entry/src/ohosTest/ets/test/domain/EmailValidator.test.ets
+      - entry/src/ohosTest/ets/test/domain/UserValidator.test.ets
