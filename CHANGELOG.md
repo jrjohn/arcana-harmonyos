@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.5](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.4...v1.3.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @swc/core to v1.16.31 ([#59](https://github.com/jrjohn/arcana-harmonyos/issues/59)) ([db3dc3f](https://github.com/jrjohn/arcana-harmonyos/commit/db3dc3f7a57f201e962935f7007c708f3bc81a25))
+* **deps:** update dependency jrjohn/arcana-arch-qube to v0.7.3 ([#60](https://github.com/jrjohn/arcana-harmonyos/issues/60)) ([82f3124](https://github.com/jrjohn/arcana-harmonyos/commit/82f31242e0628a522c867b1ea1fb51061414b64e))
+
 ## [1.3.4](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.3...v1.3.4) (2026-12-10)
 
 
