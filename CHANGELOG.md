@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.6](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.5...v1.3.6) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** update dependency typescript to v7.1.2 ([#62](https://github.com/jrjohn/arcana-harmonyos/issues/62)) ([7322a79](https://github.com/jrjohn/arcana-harmonyos/commit/7322a7971bcb4b74a56c8151e663c1abfd25764a))
+
 ## [1.3.5](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.4...v1.3.5) (2026-12-15)
 
 
