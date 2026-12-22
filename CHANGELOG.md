@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.9](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.8...v1.3.9) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** update dependency jrjohn/arcana-arch-qube to v0.7.7 ([#69](https://github.com/jrjohn/arcana-harmonyos/issues/69)) ([739b4d5](https://github.com/jrjohn/arcana-harmonyos/commit/739b4d5f923d832a721be6fa37db426b7617de96))
+
 ## [1.3.8](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.7...v1.3.8) (2026-12-21)
 
 
