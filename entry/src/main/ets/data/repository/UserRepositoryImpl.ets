@@ -332,7 +332,7 @@ export class UserRepositoryImpl implements IUserRepository, IUserRepositoryServi
    * Searches users locally by query
    */
   async searchUsers(query: string): Promise<Result<User[], AppError>> {
-    Logger.d(TAG, `searchUsers query=${query}`);
+    Logger.d(TAG, `searchUsers queryLength=${query.length}`);
 
     const localResult = await this.getAllUsersFromLocal();
     if (localResult.isFailure) {

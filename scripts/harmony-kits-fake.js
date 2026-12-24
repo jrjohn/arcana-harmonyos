@@ -5,6 +5,7 @@
  * - preferences keeps memory and "disk" apart: only flush() makes a change survive a restart.
  * - huks does real AES-256-GCM and follows the documented contract: encryption returns
  *   ciphertext + 16-byte tag, decryption needs the tag as HUKS_TAG_AE_TAG.
+ * - hilog keeps every line in device().logLines; http answers with device().respond.
  *
  * What they cannot show: whether a real device accepts the same calls.
  *
@@ -24,6 +25,10 @@ class Device {
   nextHandle = 1;
   /** Operations performed since the last restart, e.g. 'sql:INSERT', 'prefs:flush', 'huks:encrypt' */
   log = [];
+  /** Everything the app wrote to hilog, across restarts */
+  logLines = [];
+  /** The server: receives (url, options), returns { status, body } or throws */
+  respond = () => { throw new Error('no server'); };
   /** Called before every operation; throw to make it fail */
   onOperation = () => undefined;
 
@@ -180,7 +185,7 @@ const huks = {
       output = Buffer.concat([cipher.update(input), cipher.final(), cipher.getAuthTag()]);
     } else {
       d.step('huks:decrypt');
-      const decipher = createDecipheriv('aes-256-gcm', key, nonce).setAAD(aad);
+      const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 }).setAAD(aad);
       decipher.setAuthTag(bytes('HUKS_TAG_AE_TAG'));
       output = Buffer.concat([decipher.update(input), decipher.final()]);
     }
@@ -204,11 +209,29 @@ const util = {
   },
 };
 
+// ===== @kit.PerformanceAnalysisKit, @kit.NetworkKit =====
+
+const writeLog = (_domain, tag, format, ...args) => {
+  device().logLines.push([tag, format, ...args].map(String).join(' '));
+};
+const hilog = { debug: writeLog, info: writeLog, warn: writeLog, error: writeLog, fatal: writeLog };
+
+const http = {
+  RequestMethod: names(),
+  createHttp: () => ({
+    async request(url, options) {
+      const { status, body } = device().respond(url, options);
+      return { responseCode: status, result: body, header: { 'set-cookie': 'session=server-cookie' } };
+    },
+    destroy() {},
+  }),
+};
+
 /** One module object for every '@kit.*' import; anything not faked here is the generic no-op mock */
 function harmonyKits() {
   // kit-mock.js is the file '@kit.*' maps to, so it is the one being replaced by this mock
   const generic = jest.requireActual('./kit-mock.js');
-  const fakes = { preferences, relationalStore, huks, cryptoFramework, util };
+  const fakes = { preferences, relationalStore, huks, cryptoFramework, util, hilog, http };
   return new Proxy(fakes, {
     get: (target, name) => (typeof name === 'string' && name in target ? target[name] : generic[name]),
   });

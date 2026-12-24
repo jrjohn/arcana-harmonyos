@@ -54,9 +54,8 @@ claims:
     tests:
       - entry/src/ohosTest/ets/test/data/LruCache.test.ets
   - id: rdb-storage
-    readme: "RelationalStore (SQLite) storage** (Experimental)"
-    # Wired and tested against SQLite and kit stand-ins. Experimental until it has run on a device.
-    status: experimental
+    readme: "RelationalStore (SQLite) storage** - The app stores users in SQLite"
+    # Also run on a device, 2026-12-24; what was and was not covered: README "Local storage and encryption".
     wired:
       - symbol: UserLocalDataSourceRdbImpl
         from: entry/src/main/ets/core/di/AppContainer.ets
@@ -89,15 +88,14 @@ claims:
       - offline update applies immediately
       - offline delete succeeds and marks the row pending_delete
   - id: tests-in-ci
-    readme: "597 jest tests; 80.0% line coverage"
+    readme: "605 jest tests; 80.9% line coverage"
     wired:
       - symbol: UserValidator
     tests:
       - jest-tests/run-all.test.ts
   - id: huks
-    readme: "HUKS Encryption** (Experimental)"
-    # Wired and tested against a HUKS stand-in. Experimental until it has run on a real keystore.
-    status: experimental
+    readme: "HUKS Encryption** - User email, name and avatar are encrypted"
+    # Also run on a device, 2026-12-24; what was and was not covered: README "Local storage and encryption".
     wired:
       - symbol: SecureStorageImpl
         from: entry/src/main/ets/core/di/AppContainer.ets

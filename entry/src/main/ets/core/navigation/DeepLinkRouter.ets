@@ -145,7 +145,7 @@ export class DeepLinkRouter implements IDeepLinkRouter {
   }
 
   async handleUri(uri: string): Promise<DeepLinkResult> {
-    this.log(`Handling URI: ${uri}`);
+    this.log(`Handling URI: ${uri.split('?')[0]}`);
 
     try {
       // Normalize URI

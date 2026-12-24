@@ -11,6 +11,7 @@ import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { IUserLocalDataSource } from '../../../core/di/interfaces';
 import { ISecureStorage } from '../../../core/security/SecureStorage';
+import { parseJson } from '../../../core/utils/Json';
 import { Logger } from '../../../core/logging/Logger';
 import { LocalUser, SyncStatus, LocalUserImpl } from '../../../domain/models/User';
 import { Result, ResultFactory } from '../../../domain/models/Result';
@@ -303,7 +304,7 @@ export class UserLocalDataSourceRdbImpl implements IUserLocalDataSource {
 
   private async toLocalUser(row: StoredUser): Promise<LocalUser> {
     const opened = await this.secureStorage.open(row.personalData, this.ownerOf(row.id));
-    const personal = JSON.parse(opened) as PersonalData;
+    const personal = parseJson<PersonalData>(opened, 'decrypted user data');
     return new LocalUserImpl(
       row.id,
       personal.email,

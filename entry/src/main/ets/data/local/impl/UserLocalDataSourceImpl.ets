@@ -4,6 +4,7 @@ import { LocalUser, SyncStatus, LocalUserImpl } from '../../../domain/models/Use
 import { Result, ResultFactory } from '../../../domain/models/Result';
 import { AppError, AppErrorFactory } from '../../../domain/models/AppError';
 import { IUserLocalDataSource } from '../../../core/di/interfaces';
+import { parseJson } from '../../../core/utils/Json';
 import { Logger } from '../../../core/logging/Logger';
 
 const TAG = 'UserLocalDataSource';
@@ -293,7 +294,7 @@ export class UserLocalDataSourceImpl implements IUserLocalDataSource {
     try {
       const prefs = await this.getPreferences();
       const usersJson = await prefs.get(USERS_KEY, '[]') as string;
-      return JSON.parse(usersJson) as LocalUser[];
+      return parseJson<LocalUser[]>(usersJson, 'stored user data');
     } catch (err) {
       Logger.e(TAG, `getAllUsersInternal error: ${err}`);
       return [];

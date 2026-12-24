@@ -78,7 +78,7 @@ export class UserServiceImpl implements IUserService {
    * Searches users by name or email (local search).
    */
   async searchUsers(query: string): Promise<Result<User[], AppError>> {
-    Logger.d(TAG, `searchUsers query="${query}"`);
+    Logger.d(TAG, `searchUsers queryLength=${query.length}`);
     return this.userRepository.searchUsers(query);
   }
 

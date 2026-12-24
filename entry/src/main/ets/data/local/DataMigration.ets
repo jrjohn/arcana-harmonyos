@@ -14,6 +14,7 @@ import { IUserLocalDataSource } from '../../core/di/interfaces';
 import { LocalUser, LocalUserImpl } from '../../domain/models/User';
 import { Result, Success, Failure } from '../../domain/models/Result';
 import { AppError } from '../../domain/models/AppError';
+import { parseJson } from '../../core/utils/Json';
 import { Logger } from '../../core/logging/Logger';
 
 const TAG = 'DataMigration';
@@ -64,7 +65,7 @@ export class DataMigration {
   }
 
   private parseUsers(usersJson: string): LocalUser[] {
-    const stored = JSON.parse(usersJson) as LocalUser[];
+    const stored = parseJson<LocalUser[]>(usersJson, 'stored user data');
     // syncAttempts and version may be missing in data written by early versions
     return stored.map((u: LocalUser): LocalUser => new LocalUserImpl(
       u.id,

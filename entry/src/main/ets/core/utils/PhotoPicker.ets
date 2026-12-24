@@ -34,7 +34,7 @@ export class PhotoPicker {
 
       if (result.photoUris && result.photoUris.length > 0) {
         const selectedUri = result.photoUris[0];
-        Logger.d(TAG, `Photo selected: ${selectedUri}`);
+        Logger.d(TAG, 'Photo selected');
 
         return {
           success: true,
@@ -66,7 +66,7 @@ export class PhotoPicker {
     sourceUri: string
   ): Promise<PhotoPickResult> {
     try {
-      Logger.d(TAG, `Copying photo to sandbox: ${sourceUri}`);
+      Logger.d(TAG, 'Copying photo to sandbox');
 
       // Generate unique filename
       const timestamp = Date.now();

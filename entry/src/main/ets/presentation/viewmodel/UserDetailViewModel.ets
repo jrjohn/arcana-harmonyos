@@ -238,7 +238,7 @@ export class UserDetailViewModel extends BaseViewModel<UserDetailInput, UserDeta
       this._state.isLoading = false;
       this._state.user = successResult.value;
       this.notifyStateChangeInternal();
-      Logger.d(TAG, `Loaded user: ${successResult.value.email}`);
+      Logger.d(TAG, `Loaded user: ${successResult.value.id}`);
     } else {
       const failureResult = result as Failure<AppError>;
       this.setError(failureResult.error.userMessage);

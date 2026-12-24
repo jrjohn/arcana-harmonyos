@@ -31,32 +31,36 @@ export interface HttpInterceptorConfig {
   enabled: boolean;
   /** Log request headers */
   logRequestHeaders: boolean;
-  /** Log request body */
+  /** Log request body. Bodies contain personal data: switch on only while debugging */
   logRequestBody: boolean;
   /** Log response headers */
   logResponseHeaders: boolean;
-  /** Log response body */
+  /** Log response body. Bodies contain personal data: switch on only while debugging */
   logResponseBody: boolean;
   /** Maximum body length to log (truncate if longer) */
   maxBodyLength: number;
-  /** Sensitive headers to mask (e.g., Authorization, x-api-key) */
+  /** Headers to mask in addition to ALWAYS_MASKED_HEADERS */
   sensitiveHeaders: string[];
 }
 
-// Module-level configuration
+/** Credentials: masked whatever the configuration says */
+const ALWAYS_MASKED_HEADERS: string[] = ['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key'];
+
+// Module-level configuration. It applies to every build type, so the defaults must be safe in release.
 let interceptorConfig: HttpInterceptorConfig = {
-  enabled: true,  // Enable by default for debug builds
+  enabled: true,
   logRequestHeaders: true,
-  logRequestBody: true,
-  logResponseHeaders: true,  // Show all headers
-  logResponseBody: true,
-  maxBodyLength: 8192,  // Larger body for debugging
-  sensitiveHeaders: ['authorization', 'cookie', 'set-cookie']  // Don't mask x-api-key for debugging
+  logRequestBody: false,
+  logResponseHeaders: true,
+  logResponseBody: false,
+  maxBodyLength: 8192,
+  sensitiveHeaders: []
 };
 
 /**
- * HTTP Interceptor for logging requests and responses in debug mode.
- * Provides detailed logging of HTTP traffic for debugging purposes.
+ * HTTP Interceptor for logging requests and responses.
+ * Logs method, URL without query values, status, duration and headers with credentials masked.
+ * Bodies are logged only after an explicit configure({ logRequestBody: true, logResponseBody: true }).
  */
 export class HttpInterceptor {
   /**
@@ -105,7 +109,7 @@ export class HttpInterceptor {
     Logger.i(TAG, '');
     Logger.i(TAG, separator);
     Logger.i(TAG, `  → REQUEST: ${info.method}`);
-    Logger.i(TAG, `  → URL: ${info.url}`);
+    Logger.i(TAG, `  → URL: ${HttpInterceptor.maskQueryValues(info.url)}`);
     Logger.i(TAG, separator);
 
     if (interceptorConfig.logRequestHeaders && info.headers) {
@@ -193,7 +197,7 @@ export class HttpInterceptor {
     Logger.e(TAG, '');
     Logger.e(TAG, separator);
     Logger.e(TAG, `  ✗ ERROR: ${request.method}`);
-    Logger.e(TAG, `  ✗ URL: ${request.url}`);
+    Logger.e(TAG, `  ✗ URL: ${HttpInterceptor.maskQueryValues(request.url)}`);
     Logger.e(TAG, `  ✗ DURATION: ${duration}ms`);
     Logger.e(TAG, separator);
     Logger.e(TAG, `  ✗ ERROR MESSAGE:`);
@@ -213,16 +217,27 @@ export class HttpInterceptor {
    * Mask sensitive headers
    */
   private static maskSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
+    const extraHeaders = interceptorConfig.sensitiveHeaders.map((name: string): string => name.toLowerCase());
     const masked: Record<string, string> = {};
     for (const key of Object.keys(headers)) {
       const lowerKey = key.toLowerCase();
-      if (interceptorConfig.sensitiveHeaders.includes(lowerKey)) {
+      if (ALWAYS_MASKED_HEADERS.includes(lowerKey) || extraHeaders.includes(lowerKey)) {
         masked[key] = '***MASKED***';
       } else {
         masked[key] = headers[key];
       }
     }
     return masked;
+  }
+
+  /**
+   * Keeps the parameter names of a URL but not their values, which may be a name or an email
+   */
+  private static maskQueryValues(url: string): string {
+    const queryStart = url.indexOf('?');
+    if (queryStart < 0) return url;
+    const names = url.substring(queryStart + 1).split('&').map((pair: string): string => `${pair.split('=')[0]}=***`);
+    return `${url.substring(0, queryStart)}?${names.join('&')}`;
   }
 
   /**
