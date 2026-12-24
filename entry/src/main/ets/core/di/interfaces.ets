@@ -385,54 +385,43 @@ export interface IUserApiService {
  * Local data source interface for user persistence
  */
 export interface IUserLocalDataSource {
-  /**
-   * Initializes the data source
-   */
+  /** Initializes the data source; does nothing when already initialized */
   initialize(): Promise<void>;
 
-  /**
-   * Gets all users from local storage
-   */
-  getAllUsers(): Promise<LocalUser[]>;
+  /** Inserts or replaces a user, matched by id or localId */
+  saveUser(user: LocalUser): Promise<Result<LocalUser, AppError>>;
 
-  /**
-   * Gets a user by ID
-   */
-  getUser(userId: number): Promise<LocalUser | undefined>;
+  /** Inserts or replaces users, matched by id */
+  saveUsers(users: LocalUser[]): Promise<Result<void, AppError>>;
 
-  /**
-   * Saves a user
-   */
-  saveUser(user: LocalUser): Promise<void>;
+  /** Gets all users, including those waiting to be deleted */
+  getAllUsers(): Promise<Result<LocalUser[], AppError>>;
 
-  /**
-   * Saves multiple users
-   */
-  saveUsers(users: LocalUser[]): Promise<void>;
+  /** Gets one page of users, without those waiting to be deleted */
+  getUsersForPage(page: number, perPage: number): Promise<Result<LocalUser[], AppError>>;
 
-  /**
-   * Deletes a user
-   */
-  deleteUser(userId: number): Promise<void>;
+  /** Gets a user by ID; the value is undefined when there is none */
+  getUserById(userId: number): Promise<Result<LocalUser | undefined, AppError>>;
 
-  /**
-   * Clears all users
-   */
-  clearAll(): Promise<void>;
+  /** Deletes a user */
+  deleteUser(userId: number): Promise<Result<void, AppError>>;
 
-  /**
-   * Gets users by sync status
-   */
-  getUsersBySyncStatus(statuses: SyncStatus[]): Promise<LocalUser[]>;
+  /** Gets users that still have to be synced */
+  getPendingSyncUsers(): Promise<Result<LocalUser[], AppError>>;
 
-  /**
-   * Gets the last sync timestamp
-   */
+  /** Updates the sync status of a user */
+  updateSyncStatus(userId: number, status: SyncStatus, errorMessage?: string): Promise<Result<void, AppError>>;
+
+  /** Gets the number of users, without those waiting to be deleted */
+  getUserCount(): Promise<Result<number, AppError>>;
+
+  /** Clears all users and the last sync timestamp */
+  clearAllData(): Promise<Result<void, AppError>>;
+
+  /** Gets the last sync timestamp */
   getLastSyncTime(): Promise<number | undefined>;
 
-  /**
-   * Sets the last sync timestamp
-   */
+  /** Sets the last sync timestamp */
   setLastSyncTime(timestamp: number): Promise<void>;
 }
 

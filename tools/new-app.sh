@@ -42,7 +42,7 @@ cd "$DEST"
 #  2. Jenkins PROJECT_NAME/APP_NAME and Sonar key "harmonyos-app" + name "HarmonyOS App"
 #     (Jenkinsfile, sonar-project.properties), the per-build container arcana-arch-qube-harmonyos-*
 #     and the pushgateway project arcana-harmonyos — two products on one Jenkins must not share them.
-#  3. On-device storage: preferences 'arcana_users', RDB 'arcana.db' / 'arcana_users.db', HUKS
+#  3. On-device storage: preferences 'arcana_users', RDB 'arcana.db', HUKS
 #     key alias 'arcana_master_key' + AAD 'arcana_aad'; deep-link scheme arcana:// and host
 #     arcana.app (two apps claiming one scheme fight over the link).
 #  4. npm package arcana-harmonyos-jest (jest runner) and the ohpm descriptions.

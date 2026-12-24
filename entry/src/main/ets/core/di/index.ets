@@ -15,7 +15,7 @@
  *   ) {}
  * }
  *
- * // 4. Bind services in ContainerInitializer or modules
+ * // 4. Bind services in AppContainer.initialize
  * container.bind<IMyService>(TYPES.MyService)
  *   .to(MyService)
  *   .inSingletonScope();
@@ -85,15 +85,5 @@ export {
   ICacheManager
 } from './interfaces';
 
-// Container initializer and global access
-export {
-  ContainerInitializer,
-  setGlobalContainer,
-  getGlobalContainer,
-  resolve,
-  getLogger,
-  getNetworkMonitor,
-  getSyncManager,
-  getAnalyticsService,
-  getUserRepository
-} from './ContainerInitializer';
+// Application container and global access
+export { AppContainer, getContainer } from './AppContainer';

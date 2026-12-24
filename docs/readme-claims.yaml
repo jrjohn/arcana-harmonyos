@@ -39,15 +39,15 @@ claims:
     tests:
       - jest-tests/Routes.test.ts
   - id: offline-first
-    readme: "Local store (Preferences via `UserLocalDataSource`) as single source of truth"
+    readme: "One local store (`IUserLocalDataSource`, chosen in `AppContainer`) as single source of truth"
     wired:
-      - symbol: UserLocalDataSource
+      - symbol: IUserLocalDataSource
         from: entry/src/main/ets/data/repository/UserRepositoryImpl.ets
     tests:
       - jest-tests/UserRepositoryOptimistic.test.ts
       - offline create returns success immediately
   - id: multi-level-caching
-    readme: "LRU cache (memory) + Preferences store (disk) + Network"
+    readme: "LRU cache (memory) + local user store (disk) + Network"
     wired:
       - symbol: LruCache
         from: entry/src/main/ets/data/repository/UserRepositoryImpl.ets
@@ -55,8 +55,19 @@ claims:
       - entry/src/ohosTest/ets/test/data/LruCache.test.ets
   - id: rdb-storage
     readme: "RelationalStore (SQLite) storage** (Experimental)"
+    # Wired and tested against SQLite and kit stand-ins. Experimental until it has run on a device.
     status: experimental
-    tests: []
+    wired:
+      - symbol: UserLocalDataSourceRdbImpl
+        from: entry/src/main/ets/core/di/AppContainer.ets
+      - symbol: DataMigration
+        from: entry/src/main/ets/core/di/AppContainer.ets
+      - symbol: RdbStoreManager
+        from: entry/src/main/ets/data/local/impl/UserLocalDataSourceRdbImpl.ets
+    tests:
+      - jest-tests/UserStoreWiring.test.ts
+      - moves every field, encrypts it and then removes the plain copy
+      - loses nothing when the process dies before any single step
   - id: background-sync
     readme: "WorkScheduler-based persistent sync with retry logic"
     wired:
@@ -78,15 +89,24 @@ claims:
       - offline update applies immediately
       - offline delete succeeds and marks the row pending_delete
   - id: tests-in-ci
-    readme: "559 jest tests; 72.6% line coverage"
+    readme: "597 jest tests; 80.0% line coverage"
     wired:
       - symbol: UserValidator
     tests:
       - jest-tests/run-all.test.ts
   - id: huks
     readme: "HUKS Encryption** (Experimental)"
+    # Wired and tested against a HUKS stand-in. Experimental until it has run on a real keystore.
     status: experimental
-    tests: []
+    wired:
+      - symbol: SecureStorageImpl
+        from: entry/src/main/ets/core/di/AppContainer.ets
+      - symbol: ISecureStorage
+        from: entry/src/main/ets/data/local/impl/UserLocalDataSourceRdbImpl.ets
+    tests:
+      - jest-tests/SecureStorage.test.ts
+      - entry/src/ohosTest/ets/test/core/security/SecureStorage.test.ets
+      - stores a created user in RelationalStore with personal data encrypted, and nothing in Preferences
   - id: arkts-strict
     readme: "Full strict mode compliance with type safety"
     wired:

@@ -1,537 +1,341 @@
 /**
- * UserLocalDataSourceRdb - RelationalStore-based implementation
+ * User store on RelationalStore (SQLite). Email, names and avatar are sealed with ISecureStorage
+ * before they reach the database; the columns needed for paging and sync stay readable to SQL.
  *
- * Uses HarmonyOS @kit.ArkData RelationalStore (SQLite) for local persistence.
- * Replaces the Preferences-based implementation for better:
- * - Query performance (SQL indexes)
- * - Scalability (thousands of records)
- * - Complex queries (filtering, sorting, pagination)
- * - Data integrity (transactions, constraints)
+ * Every write that has to be all-or-nothing is a single SQL statement, which SQLite applies
+ * atomically. RdbStore.beginTransaction() is avoided on purpose: it belongs to the shared
+ * connection, so another caller's write awaiting in between would join the transaction.
  */
 
-import { relationalStore, ValuesBucket } from '@kit.ArkData';
+import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
-import { injectable } from '../../core/di/decorators';
-import { IUserLocalDataSource, ILogger } from '../../core/di/interfaces';
+import { IUserLocalDataSource } from '../../../core/di/interfaces';
+import { ISecureStorage } from '../../../core/security/SecureStorage';
 import { Logger } from '../../../core/logging/Logger';
-import { LocalUser, SyncStatus, LocalUserImpl } from '../../domain/models/User';
-import {
-  RdbStoreManager,
-  Tables,
-  UserColumns,
-  SyncMetadataColumns
-} from './RdbStoreManager';
+import { LocalUser, SyncStatus, LocalUserImpl } from '../../../domain/models/User';
+import { Result, ResultFactory } from '../../../domain/models/Result';
+import { AppError, AppErrorFactory } from '../../../domain/models/AppError';
+import { RdbStoreManager, Tables, UserColumns, SyncMetadataColumns } from '../RdbStoreManager';
 
 const TAG = 'UserLocalDataSourceRdb';
 const LAST_SYNC_KEY = 'last_sync_time';
 
-/**
- * All user columns for SELECT queries
- */
-const ALL_USER_COLUMNS: string[] = [
+/** SQLite accepts 32766 bound values per statement; one user binds 9 */
+const MAX_USERS_PER_STATEMENT = 3000;
+
+const USER_COLUMNS: string = [
   UserColumns.ID,
-  UserColumns.EMAIL,
-  UserColumns.FIRST_NAME,
-  UserColumns.LAST_NAME,
-  UserColumns.AVATAR,
+  UserColumns.PERSONAL_DATA,
   UserColumns.SYNC_STATUS,
   UserColumns.LOCAL_ID,
   UserColumns.CREATED_AT,
   UserColumns.UPDATED_AT,
   UserColumns.SYNC_ATTEMPTS,
-  UserColumns.SYNC_ERROR
-];
+  UserColumns.SYNC_ERROR,
+  UserColumns.VERSION
+].join(', ');
+
+const USER_PLACEHOLDERS = '(?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+/** Server users in server order, then users created offline (negative ids) by creation time */
+const USER_ORDER = `ORDER BY ${UserColumns.ID} < 0, ` +
+  `CASE WHEN ${UserColumns.ID} < 0 THEN ${UserColumns.CREATED_AT} ELSE ${UserColumns.ID} END, ${UserColumns.ID}`;
 
 /**
- * RelationalStore-based User Local Data Source
+ * The sealed part of a user
  */
-@injectable()
+interface PersonalData {
+  email: string;
+  firstName: string;
+  lastName: string;
+  avatar: string;
+}
+
+/**
+ * A row as stored, personal data still sealed
+ */
+interface StoredUser {
+  id: number;
+  personalData: string;
+  syncStatus: string;
+  localId: string;
+  createdAt: number;
+  updatedAt: number;
+  syncAttempts: number;
+  syncError: string | undefined;
+  version: number;
+}
+
 export class UserLocalDataSourceRdbImpl implements IUserLocalDataSource {
   private context: common.UIAbilityContext;
+  private secureStorage: ISecureStorage;
   private dbManager: RdbStoreManager;
-  private logger?: ILogger;
 
-  constructor(context: common.UIAbilityContext) {
+  constructor(context: common.UIAbilityContext, secureStorage: ISecureStorage) {
     this.context = context;
+    this.secureStorage = secureStorage;
     this.dbManager = RdbStoreManager.getInstance();
   }
 
-  /**
-   * Sets the logger (for manual injection)
-   */
-  setLogger(logger: ILogger): void {
-    this.logger = logger;
-  }
-
-  /**
-   * Initializes the data source (creates database and tables)
-   */
   async initialize(): Promise<void> {
-    try {
-      await this.dbManager.initialize(this.context);
-      this.log('RDB data source initialized');
-    } catch (error) {
-      const message = `Failed to initialize RDB data source: ${error}`;
-      this.logError(message);
-      throw new Error(message);
-    }
-  }
-
-  /**
-   * Gets the RDB store instance
-   */
-  private getStore(): relationalStore.RdbStore {
-    return this.dbManager.getStore();
+    await this.secureStorage.initialize();
+    await this.dbManager.initialize(this.context);
   }
 
   // ===== Read Operations =====
 
-  /**
-   * Gets all users from the database
-   */
-  async getAllUsers(): Promise<LocalUser[]> {
+  async getAllUsers(): Promise<Result<LocalUser[], AppError>> {
     try {
-      const store = this.getStore();
-      const predicates = new relationalStore.RdbPredicates(Tables.USERS);
-
-      const resultSet = await store.query(predicates, ALL_USER_COLUMNS);
-      const users = this.mapResultSetToUsers(resultSet);
-
-      this.log(`Retrieved ${users.length} users from database`);
-      return users;
+      return ResultFactory.success(await this.queryUsers(USER_ORDER, []));
     } catch (error) {
-      this.logError(`Failed to get all users: ${error}`);
-      return [];
+      return this.failure<LocalUser[]>('get users', error as Error);
     }
   }
 
-  /**
-   * Gets a user by ID
-   */
-  async getUser(userId: number): Promise<LocalUser | undefined> {
+  async getUsersForPage(page: number, perPage: number): Promise<Result<LocalUser[], AppError>> {
     try {
-      const store = this.getStore();
-      const predicates = new relationalStore.RdbPredicates(Tables.USERS)
-        .equalTo(UserColumns.ID, userId);
-
-      const resultSet = await store.query(predicates, ALL_USER_COLUMNS);
-      const users = this.mapResultSetToUsers(resultSet);
-
-      const user = users.length > 0 ? users[0] : undefined;
-      this.log(user ? `Found user: ${userId}` : `User not found: ${userId}`);
-      return user;
+      const users = await this.queryUsers(
+        `WHERE ${UserColumns.SYNC_STATUS} <> ? ${USER_ORDER} LIMIT ? OFFSET ?`,
+        [SyncStatus.PENDING_DELETE, perPage, (page - 1) * perPage]
+      );
+      return ResultFactory.success(users);
     } catch (error) {
-      this.logError(`Failed to get user by ID ${userId}: ${error}`);
-      return undefined;
+      return this.failure<LocalUser[]>('get page users', error as Error);
     }
   }
 
-  /**
-   * Gets users by sync status
-   */
-  async getUsersBySyncStatus(statuses: SyncStatus[]): Promise<LocalUser[]> {
+  async getUserById(userId: number): Promise<Result<LocalUser | undefined, AppError>> {
     try {
-      const store = this.getStore();
-      const predicates = new relationalStore.RdbPredicates(Tables.USERS)
-        .in(UserColumns.SYNC_STATUS, statuses);
-
-      const resultSet = await store.query(predicates, ALL_USER_COLUMNS);
-      const users = this.mapResultSetToUsers(resultSet);
-
-      this.log(`Found ${users.length} users with statuses: ${statuses.join(', ')}`);
-      return users;
+      const users = await this.queryUsers(`WHERE ${UserColumns.ID} = ?`, [userId]);
+      const user: LocalUser | undefined = users.length > 0 ? users[0] : undefined;
+      return ResultFactory.success(user);
     } catch (error) {
-      this.logError(`Failed to get users by sync status: ${error}`);
-      return [];
+      return this.failure<LocalUser | undefined>('get user', error as Error);
     }
   }
 
-  /**
-   * Searches users by email or name
-   */
-  async searchUsers(query: string): Promise<LocalUser[]> {
+  async getPendingSyncUsers(): Promise<Result<LocalUser[], AppError>> {
     try {
-      const store = this.getStore();
-      const searchPattern = `%${query}%`;
-
-      // Use raw SQL for OR conditions (RdbPredicates doesn't support OR well)
-      const sql = `
-        SELECT * FROM ${Tables.USERS}
-        WHERE ${UserColumns.EMAIL} LIKE ?
-           OR ${UserColumns.FIRST_NAME} LIKE ?
-           OR ${UserColumns.LAST_NAME} LIKE ?
-        ORDER BY ${UserColumns.UPDATED_AT} DESC
-      `;
-
-      const resultSet = await store.querySql(sql, [searchPattern, searchPattern, searchPattern]);
-      const users = this.mapResultSetToUsers(resultSet);
-
-      this.log(`Search '${query}' found ${users.length} users`);
-      return users;
+      const users = await this.queryUsers(
+        `WHERE ${UserColumns.SYNC_STATUS} <> ? ${USER_ORDER}`, [SyncStatus.SYNCED]);
+      return ResultFactory.success(users);
     } catch (error) {
-      this.logError(`Failed to search users: ${error}`);
-      return [];
+      return this.failure<LocalUser[]>('get pending users', error as Error);
     }
   }
 
-  /**
-   * Gets users with pagination
-   */
-  async getUsersPaginated(page: number, pageSize: number): Promise<LocalUser[]> {
+  async getUserCount(): Promise<Result<number, AppError>> {
     try {
-      const store = this.getStore();
-      const offset = (page - 1) * pageSize;
-
-      const predicates = new relationalStore.RdbPredicates(Tables.USERS)
-        .orderByDesc(UserColumns.UPDATED_AT)
-        .limitAs(pageSize)
-        .offsetAs(offset);
-
-      const resultSet = await store.query(predicates, ALL_USER_COLUMNS);
-      const users = this.mapResultSetToUsers(resultSet);
-
-      this.log(`Retrieved page ${page} with ${users.length} users`);
-      return users;
-    } catch (error) {
-      this.logError(`Failed to get paginated users: ${error}`);
-      return [];
-    }
-  }
-
-  /**
-   * Gets total user count
-   */
-  async getUserCount(): Promise<number> {
-    try {
-      const store = this.getStore();
-      const sql = `SELECT COUNT(*) as count FROM ${Tables.USERS}`;
-      const resultSet = await store.querySql(sql);
-
-      let count = 0;
-      if (resultSet.goToFirstRow()) {
-        count = resultSet.getLong(resultSet.getColumnIndex('count'));
+      const resultSet = await this.dbManager.getStore().querySql(
+        `SELECT COUNT(*) AS total FROM ${Tables.USERS} WHERE ${UserColumns.SYNC_STATUS} <> ?`,
+        [SyncStatus.PENDING_DELETE]
+      );
+      try {
+        resultSet.goToFirstRow();
+        return ResultFactory.success(resultSet.getLong(0));
+      } finally {
+        resultSet.close();
       }
-      resultSet.close();
-
-      return count;
     } catch (error) {
-      this.logError(`Failed to get user count: ${error}`);
-      return 0;
+      return this.failure<number>('get count', error as Error);
     }
   }
 
   // ===== Write Operations =====
 
   /**
-   * Saves a user (insert or update)
+   * Inserts or replaces a user. A row with the same localId but another id is the same user before
+   * the server assigned its id, so it is removed, after the new row is safely stored.
    */
-  async saveUser(user: LocalUser): Promise<void> {
+  async saveUser(user: LocalUser): Promise<Result<LocalUser, AppError>> {
     try {
-      const store = this.getStore();
-      const existingUser = await this.getUser(user.id);
+      await this.upsertUsers([user]);
+      await this.dbManager.getStore().executeSql(
+        `DELETE FROM ${Tables.USERS} WHERE ${UserColumns.LOCAL_ID} = ? AND ${UserColumns.ID} <> ?`,
+        [user.localId, user.id]
+      );
+      return ResultFactory.success(user);
+    } catch (error) {
+      return this.failure<LocalUser>('save user', error as Error);
+    }
+  }
 
-      if (existingUser) {
-        await this.updateUserInternal(store, user);
-        this.log(`Updated user: ${user.id}`);
-      } else {
-        await this.insertUserInternal(store, user);
-        this.log(`Inserted user: ${user.id}`);
+  async saveUsers(users: LocalUser[]): Promise<Result<void, AppError>> {
+    try {
+      await this.upsertUsers(users);
+      return ResultFactory.success<void>(undefined);
+    } catch (error) {
+      return this.failure<void>('save users', error as Error);
+    }
+  }
+
+  async deleteUser(userId: number): Promise<Result<void, AppError>> {
+    try {
+      await this.dbManager.getStore().executeSql(
+        `DELETE FROM ${Tables.USERS} WHERE ${UserColumns.ID} = ?`, [userId]);
+      return ResultFactory.success<void>(undefined);
+    } catch (error) {
+      return this.failure<void>('delete user', error as Error);
+    }
+  }
+
+  async updateSyncStatus(userId: number, status: SyncStatus, errorMessage?: string): Promise<Result<void, AppError>> {
+    try {
+      let changes = `${UserColumns.SYNC_STATUS} = ?, ${UserColumns.UPDATED_AT} = ?`;
+      const args: relationalStore.ValueType[] = [status, Date.now()];
+      if (status === SyncStatus.SYNCED) {
+        changes += `, ${UserColumns.SYNC_ATTEMPTS} = 0, ${UserColumns.SYNC_ERROR} = NULL`;
+      } else if (status === SyncStatus.SYNC_FAILED && errorMessage) {
+        changes += `, ${UserColumns.SYNC_ATTEMPTS} = ${UserColumns.SYNC_ATTEMPTS} + 1, ${UserColumns.SYNC_ERROR} = ?`;
+        args.push(errorMessage);
       }
+      args.push(userId);
+      await this.dbManager.getStore().executeSql(
+        `UPDATE ${Tables.USERS} SET ${changes} WHERE ${UserColumns.ID} = ?`, args);
+      return ResultFactory.success<void>(undefined);
     } catch (error) {
-      const message = `Failed to save user ${user.id}: ${error}`;
-      this.logError(message);
-      throw new Error(message);
+      return this.failure<void>('update sync status', error as Error);
     }
   }
 
-  /**
-   * Saves multiple users in a transaction
-   */
-  async saveUsers(users: LocalUser[]): Promise<void> {
-    if (users.length === 0) return;
-
+  async clearAllData(): Promise<Result<void, AppError>> {
     try {
-      await this.dbManager.withTransaction(async () => {
-        const store = this.getStore();
-
-        for (const user of users) {
-          const existingUser = await this.getUser(user.id);
-          if (existingUser) {
-            await this.updateUserInternal(store, user);
-          } else {
-            await this.insertUserInternal(store, user);
-          }
-        }
-      });
-
-      this.log(`Saved ${users.length} users in transaction`);
+      const store = this.dbManager.getStore();
+      await store.executeSql(`DELETE FROM ${Tables.USERS}`);
+      await store.executeSql(`DELETE FROM ${Tables.SYNC_METADATA}`);
+      return ResultFactory.success<void>(undefined);
     } catch (error) {
-      const message = `Failed to save users: ${error}`;
-      this.logError(message);
-      throw new Error(message);
+      return this.failure<void>('clear data', error as Error);
     }
   }
 
-  /**
-   * Deletes a user by ID
-   */
-  async deleteUser(userId: number): Promise<void> {
-    try {
-      const store = this.getStore();
-      const predicates = new relationalStore.RdbPredicates(Tables.USERS)
-        .equalTo(UserColumns.ID, userId);
+  // ===== Sync Metadata =====
 
-      const affectedRows = await store.delete(predicates);
-      this.log(`Deleted user ${userId}, affected rows: ${affectedRows}`);
-    } catch (error) {
-      const message = `Failed to delete user ${userId}: ${error}`;
-      this.logError(message);
-      throw new Error(message);
-    }
-  }
-
-  /**
-   * Clears all users from the database
-   */
-  async clearAll(): Promise<void> {
-    try {
-      const store = this.getStore();
-
-      // Delete all users
-      const userPredicates = new relationalStore.RdbPredicates(Tables.USERS);
-      await store.delete(userPredicates);
-
-      // Delete all sync metadata
-      const metadataPredicates = new relationalStore.RdbPredicates(Tables.SYNC_METADATA);
-      await store.delete(metadataPredicates);
-
-      this.log('Cleared all local data');
-    } catch (error) {
-      const message = `Failed to clear data: ${error}`;
-      this.logError(message);
-      throw new Error(message);
-    }
-  }
-
-  /**
-   * Updates sync status for a user
-   */
-  async updateSyncStatus(userId: number, status: SyncStatus, error?: string): Promise<void> {
-    try {
-      const store = this.getStore();
-      const predicates = new relationalStore.RdbPredicates(Tables.USERS)
-        .equalTo(UserColumns.ID, userId);
-
-      const values: ValuesBucket = {
-        sync_status: status,
-        updated_at: Date.now()
-      };
-
-      if (error !== undefined) {
-        values['sync_error'] = error;
-        // Increment sync attempts on error
-        const user = await this.getUser(userId);
-        if (user) {
-          values['sync_attempts'] = user.syncAttempts + 1;
-        }
-      } else if (status === SyncStatus.SYNCED) {
-        values['sync_error'] = null;
-        values['sync_attempts'] = 0;
-      }
-
-      await store.update(values, predicates);
-      this.log(`Updated sync status for user ${userId}: ${status}`);
-    } catch (error) {
-      const message = `Failed to update sync status: ${error}`;
-      this.logError(message);
-      throw new Error(message);
-    }
-  }
-
-  // ===== Sync Metadata Operations =====
-
-  /**
-   * Gets the last sync timestamp
-   */
   async getLastSyncTime(): Promise<number | undefined> {
     try {
-      const store = this.getStore();
-      const predicates = new relationalStore.RdbPredicates(Tables.SYNC_METADATA)
-        .equalTo(SyncMetadataColumns.KEY, LAST_SYNC_KEY);
-
-      const resultSet = await store.query(predicates, [SyncMetadataColumns.VALUE]);
-
-      let timestamp: number | undefined;
-      if (resultSet.goToFirstRow()) {
-        const valueStr = resultSet.getString(resultSet.getColumnIndex(SyncMetadataColumns.VALUE));
-        const parsed = Number.parseInt(valueStr, 10);
-        timestamp = Number.isNaN(parsed) ? undefined : parsed;
+      const resultSet = await this.dbManager.getStore().querySql(
+        `SELECT ${SyncMetadataColumns.VALUE} FROM ${Tables.SYNC_METADATA} WHERE ${SyncMetadataColumns.KEY} = ?`,
+        [LAST_SYNC_KEY]
+      );
+      try {
+        return resultSet.goToFirstRow() ? Number(resultSet.getString(0)) : undefined;
+      } finally {
+        resultSet.close();
       }
-      resultSet.close();
-
-      return timestamp;
     } catch (error) {
-      this.logError(`Failed to get last sync time: ${error}`);
+      Logger.e(TAG, `Failed to get last sync time: ${error}`);
       return undefined;
     }
   }
 
-  /**
-   * Sets the last sync timestamp
-   */
   async setLastSyncTime(timestamp: number): Promise<void> {
     try {
-      const store = this.getStore();
-
-      // Try to update first
-      const predicates = new relationalStore.RdbPredicates(Tables.SYNC_METADATA)
-        .equalTo(SyncMetadataColumns.KEY, LAST_SYNC_KEY);
-
-      const values: ValuesBucket = {
-        key: LAST_SYNC_KEY,
-        value: timestamp.toString()
-      };
-
-      const affectedRows = await store.update(values, predicates);
-
-      if (affectedRows === 0) {
-        // Insert if not exists
-        await store.insert(Tables.SYNC_METADATA, values);
-      }
-
-      this.log(`Set last sync time: ${new Date(timestamp).toISOString()}`);
+      await this.dbManager.getStore().executeSql(
+        `INSERT OR REPLACE INTO ${Tables.SYNC_METADATA} ` +
+          `(${SyncMetadataColumns.KEY}, ${SyncMetadataColumns.VALUE}) VALUES (?, ?)`,
+        [LAST_SYNC_KEY, timestamp.toString()]
+      );
     } catch (error) {
-      this.logError(`Failed to set last sync time: ${error}`);
+      Logger.e(TAG, `Failed to set last sync time: ${error}`);
     }
   }
 
   // ===== Private Helper Methods =====
 
-  /**
-   * Inserts a user into the database
-   */
-  private async insertUserInternal(store: relationalStore.RdbStore, user: LocalUser): Promise<number> {
-    const values = this.userToValuesBucket(user);
-    const rowId = await store.insert(Tables.USERS, values);
-    return rowId;
-  }
-
-  /**
-   * Updates a user in the database
-   */
-  private async updateUserInternal(store: relationalStore.RdbStore, user: LocalUser): Promise<number> {
-    const predicates = new relationalStore.RdbPredicates(Tables.USERS)
-      .equalTo(UserColumns.ID, user.id);
-
-    const values = this.userToValuesBucket(user);
-    const affectedRows = await store.update(values, predicates);
-    return affectedRows;
-  }
-
-  /**
-   * Converts a LocalUser to ValuesBucket for insert/update
-   */
-  private userToValuesBucket(user: LocalUser): ValuesBucket {
-    const values: ValuesBucket = {
-      id: user.id,
-      email: user.email,
-      first_name: user.firstName,
-      last_name: user.lastName,
-      avatar: user.avatar,
-      sync_status: user.syncStatus,
-      local_id: user.localId,
-      created_at: user.createdAt,
-      updated_at: user.updatedAt,
-      sync_attempts: user.syncAttempts,
-      version: user.version
-    };
-
-    if (user.syncError !== undefined) {
-      values['sync_error'] = user.syncError;
+  private async upsertUsers(users: LocalUser[]): Promise<void> {
+    for (let start = 0; start < users.length; start += MAX_USERS_PER_STATEMENT) {
+      const batch = users.slice(start, start + MAX_USERS_PER_STATEMENT);
+      const args: relationalStore.ValueType[] = [];
+      // Seal everything first: if encryption fails, the database has not been touched.
+      for (const user of batch) {
+        args.push(
+          user.id,
+          await this.sealPersonalData(user),
+          user.syncStatus,
+          user.localId,
+          user.createdAt,
+          user.updatedAt,
+          user.syncAttempts,
+          user.syncError ?? null,
+          user.version
+        );
+      }
+      const rows = batch.map((_user: LocalUser): string => USER_PLACEHOLDERS).join(', ');
+      await this.dbManager.getStore().executeSql(
+        `INSERT OR REPLACE INTO ${Tables.USERS} (${USER_COLUMNS}) VALUES ${rows}`, args);
     }
-
-    return values;
   }
 
-  /**
-   * Maps a ResultSet to an array of LocalUser objects
-   * IMPORTANT: Always closes the ResultSet to prevent memory leaks
-   */
-  private mapResultSetToUsers(resultSet: relationalStore.ResultSet): LocalUser[] {
-    const users: LocalUser[] = [];
-
+  private async queryUsers(clause: string, args: relationalStore.ValueType[]): Promise<LocalUser[]> {
+    const resultSet = await this.dbManager.getStore().querySql(
+      `SELECT ${USER_COLUMNS} FROM ${Tables.USERS} ${clause}`, args);
+    const rows: StoredUser[] = [];
     try {
       while (resultSet.goToNextRow()) {
-        const user = this.mapRowToUser(resultSet);
-        users.push(user);
+        rows.push(this.readRow(resultSet));
       }
     } finally {
-      resultSet.close(); // Always close to prevent memory leaks
+      resultSet.close();
     }
 
+    const users: LocalUser[] = [];
+    for (const row of rows) {
+      users.push(await this.toLocalUser(row));
+    }
     return users;
   }
 
-  /**
-   * Maps a single ResultSet row to a LocalUser object
-   */
-  private mapRowToUser(resultSet: relationalStore.ResultSet): LocalUser {
-    const id = resultSet.getLong(resultSet.getColumnIndex(UserColumns.ID));
-    const email = resultSet.getString(resultSet.getColumnIndex(UserColumns.EMAIL));
-    const firstName = resultSet.getString(resultSet.getColumnIndex(UserColumns.FIRST_NAME));
-    const lastName = resultSet.getString(resultSet.getColumnIndex(UserColumns.LAST_NAME));
-    const avatar = resultSet.getString(resultSet.getColumnIndex(UserColumns.AVATAR));
-    const syncStatus = resultSet.getString(resultSet.getColumnIndex(UserColumns.SYNC_STATUS)) as SyncStatus;
-    const localId = resultSet.getString(resultSet.getColumnIndex(UserColumns.LOCAL_ID));
-    const createdAt = resultSet.getLong(resultSet.getColumnIndex(UserColumns.CREATED_AT));
-    const updatedAt = resultSet.getLong(resultSet.getColumnIndex(UserColumns.UPDATED_AT));
-    const syncAttempts = resultSet.getLong(resultSet.getColumnIndex(UserColumns.SYNC_ATTEMPTS));
+  /** Column positions follow USER_COLUMNS */
+  private readRow(resultSet: relationalStore.ResultSet): StoredUser {
+    const row: StoredUser = {
+      id: resultSet.getLong(0),
+      personalData: resultSet.getString(1),
+      syncStatus: resultSet.getString(2),
+      localId: resultSet.getString(3),
+      createdAt: resultSet.getLong(4),
+      updatedAt: resultSet.getLong(5),
+      syncAttempts: resultSet.getLong(6),
+      syncError: resultSet.isColumnNull(7) ? undefined : resultSet.getString(7),
+      version: resultSet.getLong(8)
+    };
+    return row;
+  }
 
-    // Handle nullable sync_error
-    let syncError: string | undefined;
-    const syncErrorIndex = resultSet.getColumnIndex(UserColumns.SYNC_ERROR);
-    if (!resultSet.isColumnNull(syncErrorIndex)) {
-      syncError = resultSet.getString(syncErrorIndex);
-    }
-
-    // Handle version with default fallback for migration
-    let version = 1;
-    const versionIndex = resultSet.getColumnIndex(UserColumns.VERSION);
-    if (versionIndex >= 0 && !resultSet.isColumnNull(versionIndex)) {
-      version = resultSet.getLong(versionIndex);
-    }
-
+  private async toLocalUser(row: StoredUser): Promise<LocalUser> {
+    const opened = await this.secureStorage.open(row.personalData, this.ownerOf(row.id));
+    const personal = JSON.parse(opened) as PersonalData;
     return new LocalUserImpl(
-      id,
-      email,
-      firstName,
-      lastName,
-      avatar,
-      syncStatus,
-      localId,
-      createdAt,
-      updatedAt,
-      syncAttempts,
-      syncError,
-      version
+      row.id,
+      personal.email,
+      personal.firstName,
+      personal.lastName,
+      personal.avatar,
+      row.syncStatus as SyncStatus,
+      row.localId,
+      row.createdAt,
+      row.updatedAt,
+      row.syncAttempts,
+      row.syncError,
+      row.version
     );
   }
 
-  // ===== Logging =====
-
-  private log(message: string): void {
-    if (this.logger) {
-      this.logger.d(TAG, message);
-    } else {
-      Logger.d(TAG, message);
-    }
+  private async sealPersonalData(user: LocalUser): Promise<string> {
+    const personal: PersonalData = {
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      avatar: user.avatar
+    };
+    return this.secureStorage.seal(JSON.stringify(personal), this.ownerOf(user.id));
   }
 
-  private logError(message: string): void {
-    if (this.logger) {
-      this.logger.e(TAG, message);
-    } else {
-      Logger.e(TAG, message);
-    }
+  private ownerOf(userId: number): string {
+    return `user:${userId}`;
+  }
+
+  private failure<T>(operation: string, error: Error): Result<T, AppError> {
+    Logger.e(TAG, `Failed to ${operation}: ${error}`);
+    return ResultFactory.failure(AppErrorFactory.databaseError(operation, error));
   }
 }

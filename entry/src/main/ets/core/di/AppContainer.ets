@@ -14,12 +14,18 @@ import {
   IAnalyticsService,
   ILogger,
   INetworkMonitor,
-  IContextProvider
+  IContextProvider,
+  IUserLocalDataSource
 } from './interfaces';
 import { IUserService } from '../../domain/services/UserService';
 import { UserServiceImpl } from '../../domain/services/impl/UserServiceImpl';
 import { INavigator, Navigator } from '../navigation/Navigator';
 import { UserRepositoryImpl } from '../../data/repository/UserRepositoryImpl';
+import { UserLocalDataSourceImpl } from '../../data/local/impl/UserLocalDataSourceImpl';
+import { UserLocalDataSourceRdbImpl } from '../../data/local/impl/UserLocalDataSourceRdbImpl';
+import { DataMigration } from '../../data/local/DataMigration';
+import { ISecureStorage } from '../security/SecureStorage';
+import { SecureStorageImpl } from '../security/impl/SecureStorageImpl';
 import { SyncManager } from '../sync/SyncManager';
 import { AnalyticsService } from '../analytics/AnalyticsService';
 import { Logger } from '../logging/Logger';
@@ -175,8 +181,18 @@ export class AppContainer {
       this.container.bind<INetworkMonitor>(TYPES.NetworkMonitor)
         .toConstantValue(networkMonitor);
 
+      // Bind encryption at rest (used by the user store)
+      const secureStorage = new SecureStorageImpl();
+      this.container.bind<ISecureStorage>(TYPES.SecureStorage)
+        .toConstantValue(secureStorage);
+
+      // Choose and bind the user store
+      const userStore = await this.openUserStore(context, secureStorage);
+      this.container.bind<IUserLocalDataSource>(TYPES.UserLocalDataSource)
+        .toConstantValue(userStore);
+
       // Initialize and bind user repository
-      const userRepository = new UserRepositoryImpl(context);
+      const userRepository = new UserRepositoryImpl(userStore);
       await userRepository.initialize();
       this.container.bind<IUserRepositoryService>(TYPES.UserRepository)
         .toConstantValue(userRepository);
@@ -215,6 +231,23 @@ export class AppContainer {
       Logger.e(TAG, `Container initialization failed: ${errorMessage}`);
       throw new Error(`Container initialization failed: ${errorMessage}`);
     }
+  }
+
+  /**
+   * Gets the encrypted RelationalStore, after moving the data of earlier versions into it once.
+   * When that move cannot be completed, the Preferences store still has everything and serves this
+   * session; the next start tries again.
+   */
+  private async openUserStore(
+    context: common.UIAbilityContext,
+    secureStorage: ISecureStorage
+  ): Promise<IUserLocalDataSource> {
+    const rdbStore = new UserLocalDataSourceRdbImpl(context, secureStorage);
+    const migrated = await new DataMigration(context, rdbStore).run();
+    if (migrated) {
+      return rdbStore;
+    }
+    return new UserLocalDataSourceImpl(context);
   }
 
   /**

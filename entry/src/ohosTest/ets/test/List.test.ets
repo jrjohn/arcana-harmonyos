@@ -52,8 +52,6 @@ import UserApiServiceIntegrationTest from './data/UserApiServiceIntegration.test
 import SyncExecutorTest from './data/SyncExecutor.test';
 import BackgroundSchedulerTest from './data/BackgroundScheduler.test';
 import RdbStoreManagerTest from './data/RdbStoreManager.test';
-import UserLocalDataSourceRdbTest from './data/UserLocalDataSourceRdb.test';
-import DataMigrationTest from './data/DataMigration.test';
 
 // ===== Presentation Layer Tests =====
 import BaseViewModelTest from './presentation/BaseViewModel.test';
@@ -141,8 +139,6 @@ export default function testsuite() {
 
   // RDB (RelationalStore) Tests
   RdbStoreManagerTest();
-  UserLocalDataSourceRdbTest();
-  DataMigrationTest();
 
   // ===== Presentation Layer Tests =====
   console.info('Running Presentation Layer Tests...');
