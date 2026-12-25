@@ -15,6 +15,7 @@
 import { http } from '@kit.NetworkKit';
 import { Result, ResultFactory } from '../../domain/models/Result';
 import { AppError, AppErrorFactory } from '../../domain/models/AppError';
+import { parseJson } from '../utils/Json';
 import { HttpInterceptor, HttpRequestInfo, HttpResponseInfo } from '../network/HttpInterceptor';
 
 /**
@@ -445,7 +446,7 @@ export class ApiClient {
   ): Result<TResponse, AppError> {
     if (response.responseCode >= 200 && response.responseCode < 300) {
       try {
-        const data = JSON.parse(response.result as string) as Object;
+        const data = parseJson<Object>(response.result as string, 'server response');
         const mapped = mapper(data);
         return ResultFactory.success(mapped);
       } catch (parseError) {

@@ -199,7 +199,7 @@ struct EditUserPage {
 
       const result = await PhotoPicker.pickPhoto(context);
       if (result.success && result.uri) {
-        Logger.d(TAG, `Avatar selected: ${result.uri}`);
+        Logger.d(TAG, 'Avatar selected');
         this.sendEvent({ type: 'UpdateAvatar', value: result.uri });
       } else if (result.error) {
         Logger.w(TAG, `Photo picker error: ${result.error}`);

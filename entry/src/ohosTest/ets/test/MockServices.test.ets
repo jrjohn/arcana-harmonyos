@@ -17,6 +17,12 @@ import {
 import { TYPES } from '../../../main/ets/core/di/tokens';
 import { NetworkStatus } from '../../../main/ets/core/network/NetworkMonitor';
 import { SyncStatus } from '../../../main/ets/domain/models/User';
+import { Result, Success } from '../../../main/ets/domain/models/Result';
+import { AppError } from '../../../main/ets/domain/models/AppError';
+
+function valueOf<T>(result: Result<T, AppError>): T {
+  return (result as Success<T>).value;
+}
 
 export default function MockServicesTest() {
   describe('MockLogger', () => {
@@ -310,7 +316,7 @@ export default function MockServicesTest() {
     });
 
     it('should start empty', async () => {
-      const users = await localDataSource.getAllUsers();
+      const users = valueOf(await localDataSource.getAllUsers());
       expect(users.length).assertEqual(0);
     });
 
@@ -318,7 +324,7 @@ export default function MockServicesTest() {
       const user = createSampleLocalUser({ id: 1, firstName: 'Local' });
       await localDataSource.saveUser(user);
 
-      const retrieved = await localDataSource.getUser(1);
+      const retrieved = valueOf(await localDataSource.getUserById(1));
       expect(retrieved?.firstName).assertEqual('Local');
     });
 
@@ -329,19 +335,16 @@ export default function MockServicesTest() {
       const updated = { ...user, firstName: 'Updated' };
       await localDataSource.saveUser(updated);
 
-      const retrieved = await localDataSource.getUser(1);
+      const retrieved = valueOf(await localDataSource.getUserById(1));
       expect(retrieved?.firstName).assertEqual('Updated');
     });
 
-    it('should get users by sync status', async () => {
+    it('should get users pending sync', async () => {
       await localDataSource.saveUser(createSampleLocalUser({ id: 1, syncStatus: SyncStatus.SYNCED }));
       await localDataSource.saveUser(createSampleLocalUser({ id: 2, syncStatus: SyncStatus.PENDING_CREATE }));
       await localDataSource.saveUser(createSampleLocalUser({ id: 3, syncStatus: SyncStatus.PENDING_UPDATE }));
 
-      const pending = await localDataSource.getUsersBySyncStatus([
-        SyncStatus.PENDING_CREATE,
-        SyncStatus.PENDING_UPDATE
-      ]);
+      const pending = valueOf(await localDataSource.getPendingSyncUsers());
 
       expect(pending.length).assertEqual(2);
     });
@@ -358,9 +361,9 @@ export default function MockServicesTest() {
       await localDataSource.saveUser(createSampleLocalUser({ id: 1 }));
       await localDataSource.setLastSyncTime(Date.now());
 
-      await localDataSource.clearAll();
+      await localDataSource.clearAllData();
 
-      const users = await localDataSource.getAllUsers();
+      const users = valueOf(await localDataSource.getAllUsers());
       const syncTime = await localDataSource.getLastSyncTime();
 
       expect(users.length).assertEqual(0);

@@ -37,6 +37,7 @@ import {
   UpdateUserRequest,
   PaginatedUsers,
   LocalUser,
+  LocalUserImpl,
   SyncStatus
 } from '../../domain/models/User';
 import { Result, ResultFactory } from '../../domain/models/Result';
@@ -376,40 +377,70 @@ export class MockUserLocalDataSource implements IUserLocalDataSource {
 
   async initialize(): Promise<void> { /* intentionally empty */ }
 
-  async getAllUsers(): Promise<LocalUser[]> {
-    return [...this.users];
+  async getAllUsers(): Promise<Result<LocalUser[], AppError>> {
+    return ResultFactory.success([...this.users]);
   }
 
-  async getUser(userId: number): Promise<LocalUser | undefined> {
-    return this.users.find(u => u.id === userId);
+  async getUsersForPage(page: number, perPage: number): Promise<Result<LocalUser[], AppError>> {
+    const visible = this.users.filter(u => u.syncStatus !== SyncStatus.PENDING_DELETE);
+    return ResultFactory.success(visible.slice((page - 1) * perPage, page * perPage));
   }
 
-  async saveUser(user: LocalUser): Promise<void> {
-    const index = this.users.findIndex(u => u.id === user.id);
+  async getUserById(userId: number): Promise<Result<LocalUser | undefined, AppError>> {
+    return ResultFactory.success(this.users.find(u => u.id === userId));
+  }
+
+  async getPendingSyncUsers(): Promise<Result<LocalUser[], AppError>> {
+    return ResultFactory.success(this.users.filter(u => LocalUserImpl.needsSync(u)));
+  }
+
+  async getUserCount(): Promise<Result<number, AppError>> {
+    return ResultFactory.success(this.users.filter(u => u.syncStatus !== SyncStatus.PENDING_DELETE).length);
+  }
+
+  async saveUser(user: LocalUser): Promise<Result<LocalUser, AppError>> {
+    const index = this.users.findIndex(u => u.id === user.id || u.localId === user.localId);
     if (index >= 0) {
       this.users[index] = user;
     } else {
       this.users.push(user);
     }
+    return ResultFactory.success(user);
   }
 
-  async saveUsers(users: LocalUser[]): Promise<void> {
+  async saveUsers(users: LocalUser[]): Promise<Result<void, AppError>> {
     for (const user of users) {
-      await this.saveUser(user);
+      const index = this.users.findIndex(u => u.id === user.id);
+      if (index >= 0) {
+        this.users[index] = user;
+      } else {
+        this.users.push(user);
+      }
     }
+    return ResultFactory.success<void>(undefined);
   }
 
-  async deleteUser(userId: number): Promise<void> {
+  async deleteUser(userId: number): Promise<Result<void, AppError>> {
     this.users = this.users.filter(u => u.id !== userId);
+    return ResultFactory.success<void>(undefined);
   }
 
-  async clearAll(): Promise<void> {
+  async updateSyncStatus(userId: number, status: SyncStatus, errorMessage?: string): Promise<Result<void, AppError>> {
+    const index = this.users.findIndex(u => u.id === userId);
+    if (index >= 0) {
+      this.users[index] = {
+        ...this.users[index],
+        syncStatus: status,
+        syncError: status === SyncStatus.SYNCED ? undefined : errorMessage
+      };
+    }
+    return ResultFactory.success<void>(undefined);
+  }
+
+  async clearAllData(): Promise<Result<void, AppError>> {
     this.users = [];
     this.lastSyncTime = undefined;
-  }
-
-  async getUsersBySyncStatus(statuses: SyncStatus[]): Promise<LocalUser[]> {
-    return this.users.filter(u => statuses.includes(u.syncStatus));
+    return ResultFactory.success<void>(undefined);
   }
 
   async getLastSyncTime(): Promise<number | undefined> {
@@ -484,7 +515,7 @@ export function createSampleLocalUser(partial: Partial<LocalUser> = {}): LocalUs
   const now = Date.now();
   return {
     id: partial.id ?? 1,
-    localId: partial.localId ?? `local_${now}`,
+    localId: partial.localId ?? `local_${partial.id ?? 1}_${now}`,
     email: partial.email ?? 'test@example.com',
     firstName: partial.firstName ?? 'Test',
     lastName: partial.lastName ?? 'User',

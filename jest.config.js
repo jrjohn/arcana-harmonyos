@@ -44,6 +44,10 @@ module.exports = {
     'entry/src/main/ets/data/api/ApiConfig.ts',
     'entry/src/main/ets/data/api/dto/UserDto.ts',
     'entry/src/main/ets/data/api/UserApiDeclarative.ts',
+    // User store, migration and encryption, run on the kit fakes in scripts/harmony-kits-fake.js
+    'entry/src/main/ets/data/local/**/*.ts',
+    'entry/src/main/ets/core/security/**/*.ts',
+    'entry/src/main/ets/core/di/AppContainer.ts',
   ],
   coverageReporters: ['lcov', 'text-summary'],
   coverageDirectory: 'coverage/jest',

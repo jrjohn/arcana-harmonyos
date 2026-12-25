@@ -1,4 +1,3 @@
-import { common } from '@kit.AbilityKit';
 import {
   User,
   UserImpl,
@@ -12,9 +11,8 @@ import {
 import { Result, Success, Failure } from '../../domain/models/Result';
 import { AppError, AppErrorFactory } from '../../domain/models/AppError';
 import { IUserRepository } from '../../domain/repository/UserRepository';
-import { IUserRepositoryService } from '../../core/di/interfaces';
+import { IUserRepositoryService, IUserLocalDataSource } from '../../core/di/interfaces';
 import { UserApiService } from '../api/UserApiService';
-import { UserLocalDataSource } from '../local/UserLocalDataSource';
 import { LruCache } from '../cache/LruCache';
 import { ObservableCache, ValueUnsubscribe } from '../cache/ObservableCache';
 import { ApiConfig } from '../api/ApiConfig';
@@ -31,14 +29,14 @@ const TAG = 'UserRepositoryImpl';
  */
 export class UserRepositoryImpl implements IUserRepository, IUserRepositoryService {
   private apiService: UserApiService;
-  private localDataSource: UserLocalDataSource;
+  private localDataSource: IUserLocalDataSource;
   private pageCache: LruCache<number, PaginatedUsers>;
   private userCache: ObservableCache<number, User>;
   private pageCacheTimestamps: Map<number, number>;
 
-  constructor(context: common.UIAbilityContext) {
+  constructor(localDataSource: IUserLocalDataSource) {
     this.apiService = new UserApiService();
-    this.localDataSource = new UserLocalDataSource(context);
+    this.localDataSource = localDataSource;
     this.pageCache = new LruCache(20, ApiConfig.CACHE_TTL, 'pageCache');
     this.userCache = new ObservableCache(100, ApiConfig.CACHE_TTL, 'userCache');
     this.pageCacheTimestamps = new Map();
@@ -334,7 +332,7 @@ export class UserRepositoryImpl implements IUserRepository, IUserRepositoryServi
    * Searches users locally by query
    */
   async searchUsers(query: string): Promise<Result<User[], AppError>> {
-    Logger.d(TAG, `searchUsers query=${query}`);
+    Logger.d(TAG, `searchUsers queryLength=${query.length}`);
 
     const localResult = await this.getAllUsersFromLocal();
     if (localResult.isFailure) {
@@ -371,7 +369,7 @@ export class UserRepositoryImpl implements IUserRepository, IUserRepositoryServi
       request.avatar
     );
 
-    await this.saveUserToLocal(pendingUser);
+    const saveResult = await this.saveUserToLocal(pendingUser);
 
     // Check if online
     const isOnline = await NetworkMonitor.isNetworkAvailable();
@@ -395,6 +393,11 @@ export class UserRepositoryImpl implements IUserRepository, IUserRepositoryServi
 
       // Network failed, keep as pending
       Logger.w(TAG, 'Network create failed, user saved locally for sync');
+    }
+
+    if (saveResult.isFailure) {
+      // Neither the server nor the device has the user: do not report success
+      return new Failure<AppError>((saveResult as Failure<AppError>).error);
     }
 
     // Return the locally created user
@@ -447,7 +450,7 @@ export class UserRepositoryImpl implements IUserRepository, IUserRepositoryServi
       currentUser.version + 1  // Increment version on update
     );
 
-    await this.saveUserToLocal(updatedLocalUser);
+    const saveResult = await this.saveUserToLocal(updatedLocalUser);
     this.userCache.remove(request.id);
 
     // Check if online
@@ -470,6 +473,10 @@ export class UserRepositoryImpl implements IUserRepository, IUserRepositoryServi
       }
 
       Logger.w(TAG, 'Network update failed, user saved locally for sync');
+    }
+
+    if (saveResult.isFailure) {
+      return new Failure<AppError>((saveResult as Failure<AppError>).error);
     }
 
     // Return optimistic update

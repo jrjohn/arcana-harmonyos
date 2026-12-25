@@ -279,7 +279,7 @@ export class UserFormViewModel extends BaseViewModel<UserFormInput, UserFormStat
       this._state.originalUser = user;
       this._state.hasChanges = false;
       this.notifyStateChangeInternal();
-      Logger.d(TAG, `Loaded user: ${user.email}`);
+      Logger.d(TAG, `Loaded user: ${user.id}`);
     } else {
       const failureResult = result as Failure<AppError>;
       this.setError(failureResult.error.userMessage);

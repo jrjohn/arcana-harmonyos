@@ -1,18 +1,10 @@
 /**
- * RdbStoreManager - Singleton manager for RelationalStore database
- *
- * Manages database lifecycle, schema creation, and migrations.
- * Built on HarmonyOS RelationalStore (SQLite-based) via @kit.ArkData.
- *
- * @see https://developer.harmonyos.com/en/docs/documentation/doc-references-V3/js-apis-data-relationalstore
+ * RdbStoreManager - owns the RelationalStore (SQLite) database: opening it and creating its schema.
  */
 
 import { common } from '@kit.AbilityKit';
+import { relationalStore } from '@kit.ArkData';
 import { Logger } from '../../core/logging/Logger';
-import { BusinessError } from '@kit.BasicServicesKit';
-
-// Re-export for convenience
-export { relationalStore, ValuesBucket } from '@kit.ArkData';
 
 const TAG = 'RdbStoreManager';
 
@@ -38,10 +30,8 @@ export class Tables {
  */
 export class UserColumns {
   static readonly ID: string = 'id';
-  static readonly EMAIL: string = 'email';
-  static readonly FIRST_NAME: string = 'first_name';
-  static readonly LAST_NAME: string = 'last_name';
-  static readonly AVATAR: string = 'avatar';
+  /** Email, names and avatar, sealed by ISecureStorage: there is no plain column for them */
+  static readonly PERSONAL_DATA: string = 'personal_data';
   static readonly SYNC_STATUS: string = 'sync_status';
   static readonly LOCAL_ID: string = 'local_id';
   static readonly CREATED_AT: string = 'created_at';
@@ -59,40 +49,25 @@ export class SyncMetadataColumns {
   static readonly VALUE: string = 'value';
 }
 
-/**
- * SQL statements for table creation
- */
-const CREATE_USERS_TABLE = `
-  CREATE TABLE IF NOT EXISTS ${Tables.USERS} (
+/** Every statement is IF NOT EXISTS, so creation interrupted half-way is completed on the next start */
+const CREATE_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS ${Tables.USERS} (
     ${UserColumns.ID} INTEGER PRIMARY KEY,
-    ${UserColumns.EMAIL} TEXT NOT NULL,
-    ${UserColumns.FIRST_NAME} TEXT NOT NULL,
-    ${UserColumns.LAST_NAME} TEXT NOT NULL,
-    ${UserColumns.AVATAR} TEXT DEFAULT '',
-    ${UserColumns.SYNC_STATUS} TEXT DEFAULT 'synced',
-    ${UserColumns.LOCAL_ID} TEXT NOT NULL UNIQUE,
+    ${UserColumns.PERSONAL_DATA} TEXT NOT NULL,
+    ${UserColumns.SYNC_STATUS} TEXT NOT NULL,
+    ${UserColumns.LOCAL_ID} TEXT NOT NULL,
     ${UserColumns.CREATED_AT} INTEGER NOT NULL,
     ${UserColumns.UPDATED_AT} INTEGER NOT NULL,
-    ${UserColumns.SYNC_ATTEMPTS} INTEGER DEFAULT 0,
+    ${UserColumns.SYNC_ATTEMPTS} INTEGER NOT NULL,
     ${UserColumns.SYNC_ERROR} TEXT,
-    ${UserColumns.VERSION} INTEGER DEFAULT 1
-  )
-`;
-
-const CREATE_SYNC_METADATA_TABLE = `
-  CREATE TABLE IF NOT EXISTS ${Tables.SYNC_METADATA} (
+    ${UserColumns.VERSION} INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ${Tables.SYNC_METADATA} (
     ${SyncMetadataColumns.KEY} TEXT PRIMARY KEY,
     ${SyncMetadataColumns.VALUE} TEXT
-  )
-`;
-
-/**
- * Index creation for performance
- */
-const CREATE_INDEXES = [
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_users_sync_status ON ${Tables.USERS} (${UserColumns.SYNC_STATUS})`,
-  `CREATE INDEX IF NOT EXISTS idx_users_email ON ${Tables.USERS} (${UserColumns.EMAIL})`,
-  `CREATE INDEX IF NOT EXISTS idx_users_updated_at ON ${Tables.USERS} (${UserColumns.UPDATED_AT})`
+  `CREATE INDEX IF NOT EXISTS idx_users_local_id ON ${Tables.USERS} (${UserColumns.LOCAL_ID})`
 ];
 
 /**
@@ -101,8 +76,6 @@ const CREATE_INDEXES = [
 export class RdbStoreManager {
   private static instance: RdbStoreManager | null = null;
   private store: relationalStore.RdbStore | null = null;
-  private context: common.UIAbilityContext | null = null;
-  private isInitialized: boolean = false;
 
   private constructor() {}
 
@@ -117,38 +90,28 @@ export class RdbStoreManager {
   }
 
   /**
-   * Initializes the database
-   * Must be called before any database operations
+   * Opens the database and creates the schema when needed.
+   * Must be called before any database operation; does nothing when already open.
    */
   async initialize(context: common.UIAbilityContext): Promise<void> {
-    if (this.isInitialized && this.store) {
-      Logger.i(TAG, `Already initialized`);
+    if (this.store) {
       return;
     }
 
-    this.context = context;
-
-    try {
-      Logger.i(TAG, `Initializing database...`);
-
-      const storeConfig: relationalStore.StoreConfig = {
-        name: DB_CONFIG.NAME,
-        securityLevel: DB_CONFIG.SECURITY_LEVEL
-      };
-
-      this.store = await relationalStore.getRdbStore(context, storeConfig);
-
-      // Check version and run migrations
-      await this.runMigrations();
-
-      this.isInitialized = true;
-      Logger.i(TAG, `Database initialized successfully`);
-    } catch (error) {
-      const e = error as BusinessError;
-      const message = `Failed to initialize database: ${e.message}`;
-      Logger.e(TAG, `${message}`);
-      throw new Error(message);
+    const config: relationalStore.StoreConfig = {
+      name: DB_CONFIG.NAME,
+      securityLevel: DB_CONFIG.SECURITY_LEVEL
+    };
+    const store = await relationalStore.getRdbStore(context, config);
+    // Schema changes: raise DB_CONFIG.VERSION and add the ALTER statements for older versions here.
+    if (store.version < DB_CONFIG.VERSION) {
+      for (const sql of CREATE_STATEMENTS) {
+        await store.executeSql(sql);
+      }
+      store.version = DB_CONFIG.VERSION;
     }
+    this.store = store;
+    Logger.i(TAG, `Database ready, version ${DB_CONFIG.VERSION}`);
   }
 
   /**
@@ -163,154 +126,9 @@ export class RdbStoreManager {
   }
 
   /**
-   * Checks if the manager is initialized
+   * Checks if the database is open
    */
   isReady(): boolean {
-    return this.isInitialized && this.store !== null;
-  }
-
-  /**
-   * Runs database migrations
-   */
-  private async runMigrations(): Promise<void> {
-    if (!this.store) return;
-
-    const currentVersion = this.store.version;
-    Logger.i(TAG, `Current database version: ${currentVersion}`);
-
-    if (currentVersion === 0) {
-      // Fresh install - create all tables
-      await this.createTables();
-      this.store.version = DB_CONFIG.VERSION;
-      Logger.i(TAG, `Database created with version ${DB_CONFIG.VERSION}`);
-    } else if (currentVersion < DB_CONFIG.VERSION) {
-      // Run migrations
-      await this.migrateDatabase(currentVersion, DB_CONFIG.VERSION);
-      this.store.version = DB_CONFIG.VERSION;
-      Logger.i(TAG, `Database migrated to version ${DB_CONFIG.VERSION}`);
-    }
-  }
-
-  /**
-   * Creates initial database tables
-   */
-  private async createTables(): Promise<void> {
-    if (!this.store) return;
-
-    Logger.i(TAG, `Creating tables...`);
-
-    // Create users table
-    await this.store.executeSql(CREATE_USERS_TABLE);
-    Logger.i(TAG, `Created ${Tables.USERS} table`);
-
-    // Create sync metadata table
-    await this.store.executeSql(CREATE_SYNC_METADATA_TABLE);
-    Logger.i(TAG, `Created ${Tables.SYNC_METADATA} table`);
-
-    // Create indexes
-    for (const indexSql of CREATE_INDEXES) {
-      await this.store.executeSql(indexSql);
-    }
-    Logger.i(TAG, `Created indexes`);
-  }
-
-  /**
-   * Migrates database from one version to another
-   */
-  private async migrateDatabase(fromVersion: number, toVersion: number): Promise<void> {
-    Logger.i(TAG, `Migrating from version ${fromVersion} to ${toVersion}`);
-
-    // Add migration logic here as schema evolves
-    // Example:
-    // if (fromVersion < 2) {
-    //   await this.store.executeSql('ALTER TABLE users ADD COLUMN phone TEXT');
-    // }
-  }
-
-  /**
-   * Closes the database connection
-   */
-  async close(): Promise<void> {
-    if (this.store && this.context) {
-      try {
-        // Note: HarmonyOS RDB doesn't have an explicit close method
-        // The store is managed by the system
-        this.store = null;
-        this.isInitialized = false;
-        Logger.i(TAG, `Database closed`);
-      } catch (error) {
-        Logger.e(TAG, `Error closing database: ${error}`);
-      }
-    }
-  }
-
-  /**
-   * Deletes the database (use with caution!)
-   */
-  async deleteDatabase(): Promise<void> {
-    if (!this.context) {
-      throw new Error('Context not available');
-    }
-
-    try {
-      await relationalStore.deleteRdbStore(this.context, DB_CONFIG.NAME);
-      this.store = null;
-      this.isInitialized = false;
-      Logger.i(TAG, `Database deleted`);
-    } catch (error) {
-      const message = `Error deleting database: ${error}`;
-      Logger.e(TAG, `${message}`);
-      throw new Error(message);
-    }
-  }
-
-  /**
-   * Executes a raw SQL query
-   */
-  async executeSql(sql: string, bindArgs?: Array<relationalStore.ValueType>): Promise<void> {
-    const store = this.getStore();
-    await store.executeSql(sql, bindArgs);
-  }
-
-  /**
-   * Begins a transaction
-   */
-  async beginTransaction(): Promise<void> {
-    const store = this.getStore();
-    await store.beginTransaction();
-  }
-
-  /**
-   * Commits the current transaction
-   */
-  async commit(): Promise<void> {
-    const store = this.getStore();
-    await store.commit();
-  }
-
-  /**
-   * Rolls back the current transaction
-   */
-  async rollback(): Promise<void> {
-    const store = this.getStore();
-    await store.rollBack();
-  }
-
-  /**
-   * Executes operations within a transaction
-   */
-  async withTransaction<T>(operation: () => Promise<T>): Promise<T> {
-    await this.beginTransaction();
-    try {
-      const result = await operation();
-      await this.commit();
-      return result;
-    } catch (error) {
-      await this.rollback();
-      if (error instanceof Error) {
-        throw error;
-      }
-      throw new Error(String(error));
-    }
+    return this.store !== null;
   }
 }

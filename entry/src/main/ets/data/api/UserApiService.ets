@@ -10,6 +10,7 @@ import {
 import { User, CreateUserRequest, UpdateUserRequest, PaginatedUsers } from '../../domain/models/User';
 import { Result, ResultFactory } from '../../domain/models/Result';
 import { AppError, AppErrorFactory } from '../../domain/models/AppError';
+import { parseJson } from '../../core/utils/Json';
 import { InterceptedHttpClient } from '../../core/network/HttpInterceptor';
 
 
@@ -39,7 +40,7 @@ export class UserApiService {
       });
 
       if (response.responseCode === HttpStatus.OK) {
-        const data = JSON.parse(response.result as string) as PaginatedUsersResponse;
+        const data = parseJson<PaginatedUsersResponse>(response.result as string, 'server response');
         return ResultFactory.success(UserDtoMapper.toPaginatedDomain(data));
       } else {
         return ResultFactory.failure(AppErrorFactory.fromHttpStatus(response.responseCode));
@@ -64,7 +65,7 @@ export class UserApiService {
       });
 
       if (response.responseCode === HttpStatus.OK) {
-        const data = JSON.parse(response.result as string) as SingleUserResponse;
+        const data = parseJson<SingleUserResponse>(response.result as string, 'server response');
         return ResultFactory.success(UserDtoMapper.toDomain(data.data));
       } else if (response.responseCode === HttpStatus.NOT_FOUND) {
         return ResultFactory.failure(AppErrorFactory.apiNotFound(`User ${userId}`));
@@ -93,7 +94,7 @@ export class UserApiService {
       });
 
       if (response.responseCode === HttpStatus.CREATED || response.responseCode === HttpStatus.OK) {
-        const data = JSON.parse(response.result as string) as CreateUserResponseDto;
+        const data = parseJson<CreateUserResponseDto>(response.result as string, 'server response');
         return ResultFactory.success(UserDtoMapper.createResponseToDomain(data, request));
       } else {
         return ResultFactory.failure(AppErrorFactory.fromHttpStatus(response.responseCode));
@@ -120,7 +121,7 @@ export class UserApiService {
       });
 
       if (response.responseCode === HttpStatus.OK) {
-        const data = JSON.parse(response.result as string) as UpdateUserResponseDto;
+        const data = parseJson<UpdateUserResponseDto>(response.result as string, 'server response');
         return ResultFactory.success(UserDtoMapper.updateResponseToDomain(data, request));
       } else if (response.responseCode === HttpStatus.NOT_FOUND) {
         return ResultFactory.failure(AppErrorFactory.apiNotFound(`User ${request.id}`));

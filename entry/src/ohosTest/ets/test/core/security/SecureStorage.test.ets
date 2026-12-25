@@ -1,243 +1,73 @@
 /**
- * Unit Tests for SecureStorage
- * Tests secure storage with HUKS encryption
+ * Tests for SecureStorageImpl (AES-256-GCM on HUKS).
+ *
+ * The same suite runs on a device (List.test.ets, real HUKS) and in CI, where
+ * jest-tests/SecureStorage.test.ts replaces HUKS with a fake. Only the device run proves that the
+ * real keystore accepts the parameters.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from '@ohos/hypium';
-import { SecureStorage, ISecureStorage } from '../../../../../main/ets/core/security/SecureStorage';
+import { describe, it, expect, beforeEach } from '@ohos/hypium';
+import { SecureStorageImpl } from '../../../../../main/ets/core/security/impl/SecureStorageImpl';
+
+async function rejects(action: () => Promise<string>): Promise<boolean> {
+  try {
+    await action();
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 export default function SecureStorageTest() {
-  describe('SecureStorage', () => {
-    let secureStorage: SecureStorage;
-
-    beforeEach(() => {
-      secureStorage = new SecureStorage();
-    });
-
-    afterEach(() => {
-      secureStorage.destroy();
-    });
-
-    describe('constructor', () => {
-      it('should create instance', () => {
-        expect(secureStorage).assertNotNull();
-      });
-
-      it('should implement ISecureStorage interface', () => {
-        const storage: ISecureStorage = secureStorage;
-        expect(storage).assertNotNull();
-      });
-    });
-
-    describe('initialize', () => {
-      it('should initialize without error', async () => {
-        try {
-          await secureStorage.initialize();
-          expect(true).assertTrue();
-        } catch (e) {
-          // May fail in test environment without HUKS
-          expect(true).assertTrue();
-        }
-      });
-
-      it('should be idempotent', async () => {
-        try {
-          await secureStorage.initialize();
-          await secureStorage.initialize();
-          expect(true).assertTrue();
-        } catch (e) {
-          expect(true).assertTrue();
-        }
-      });
-    });
-
-    describe('setLogger', () => {
-      it('should accept logger without error', () => {
-        const mockLogger = {
-          d: (tag: string, msg: string) => {},
-          i: (tag: string, msg: string) => {},
-          w: (tag: string, msg: string) => {},
-          e: (tag: string, msg: string) => {},
-          f: (tag: string, msg: string) => {}
-        };
-        secureStorage.setLogger(mockLogger);
-        expect(true).assertTrue();
-      });
-    });
-
-    describe('setSecure', () => {
-      it('should throw if not initialized', async () => {
-        let threw = false;
-        try {
-          await secureStorage.setSecure('key', 'value');
-        } catch (e) {
-          threw = true;
-        }
-        expect(threw).assertTrue();
-      });
-    });
-
-    describe('getSecure', () => {
-      it('should throw if not initialized', async () => {
-        let threw = false;
-        try {
-          await secureStorage.getSecure('key');
-        } catch (e) {
-          threw = true;
-        }
-        expect(threw).assertTrue();
-      });
-    });
-
-    describe('removeSecure', () => {
-      it('should complete without error even if not initialized', async () => {
-        await secureStorage.removeSecure('key');
-        expect(true).assertTrue();
-      });
-    });
-
-    describe('hasSecure', () => {
-      it('should return false for non-existent key', async () => {
-        const exists = await secureStorage.hasSecure('nonexistent');
-        expect(exists).assertFalse();
-      });
-    });
-
-    describe('clearAll', () => {
-      it('should complete without error', async () => {
-        await secureStorage.clearAll();
-        expect(true).assertTrue();
-      });
-    });
-
-    describe('destroy', () => {
-      it('should cleanup without error', () => {
-        secureStorage.destroy();
-        expect(true).assertTrue();
-      });
-
-      it('should be safe to call multiple times', () => {
-        secureStorage.destroy();
-        secureStorage.destroy();
-        expect(true).assertTrue();
-      });
-    });
-  });
-
-  describe('SecureStorage with initialization (integration)', () => {
-    let secureStorage: SecureStorage;
+  describe('SecureStorageImpl', () => {
+    let storage: SecureStorageImpl;
 
     beforeEach(async () => {
-      secureStorage = new SecureStorage();
-      try {
-        await secureStorage.initialize();
-      } catch (e) {
-        // HUKS may not be available in test environment
+      storage = new SecureStorageImpl();
+      await storage.initialize();
+    });
+
+    it('should open what it sealed', async () => {
+      for (const value of ['', 'plain', '王小明 ñ 🙂 "quoted"', 'x'.repeat(10000)]) {
+        expect(await storage.open(await storage.seal(value, 'user:1'), 'user:1')).assertEqual(value);
       }
     });
 
-    afterEach(() => {
-      secureStorage.destroy();
+    it('should not show the value in the sealed text', async () => {
+      const sealed = await storage.seal('ada@example.com', 'user:1');
+      expect(sealed.includes('ada')).assertFalse();
     });
 
-    it('should store and retrieve value after init', async () => {
-      try {
-        await secureStorage.setSecure('testKey', 'testValue');
-        const retrieved = await secureStorage.getSecure('testKey');
-        expect(retrieved).assertEqual('testValue');
-      } catch (e) {
-        // Skip if HUKS not available
-        expect(true).assertTrue();
-      }
+    it('should seal the same value differently each time', async () => {
+      const first = await storage.seal('same', 'user:1');
+      const second = await storage.seal('same', 'user:1');
+      expect(first === second).assertFalse();
     });
 
-    it('should return undefined for missing key', async () => {
-      try {
-        const result = await secureStorage.getSecure('missing');
-        expect(result).assertUndefined();
-      } catch (e) {
-        expect(true).assertTrue();
-      }
+    it('should open values sealed by an earlier instance', async () => {
+      const sealed = await storage.seal('kept', 'user:1');
+      const next = new SecureStorageImpl();
+      await next.initialize();
+      expect(await next.open(sealed, 'user:1')).assertEqual('kept');
     });
 
-    it('should check if key exists', async () => {
-      try {
-        await secureStorage.setSecure('existingKey', 'value');
-        const exists = await secureStorage.hasSecure('existingKey');
-        expect(exists).assertTrue();
-      } catch (e) {
-        expect(true).assertTrue();
-      }
+    it('should reject a value that belongs to another record', async () => {
+      const sealed = await storage.seal('mine', 'user:1');
+      expect(await rejects(() => storage.open(sealed, 'user:2'))).assertTrue();
     });
 
-    it('should remove key', async () => {
-      try {
-        await secureStorage.setSecure('toRemove', 'value');
-        await secureStorage.removeSecure('toRemove');
-        const exists = await secureStorage.hasSecure('toRemove');
-        expect(exists).assertFalse();
-      } catch (e) {
-        expect(true).assertTrue();
-      }
+    it('should reject altered, truncated and unknown values', async () => {
+      const sealed = await storage.seal('value', 'user:1');
+      const altered = sealed.substring(0, 25) + (sealed.charAt(25) === 'A' ? 'B' : 'A') + sealed.substring(26);
+      expect(await rejects(() => storage.open(altered, 'user:1'))).assertTrue();
+      expect(await rejects(() => storage.open('v1:AAAA', 'user:1'))).assertTrue();
+      expect(await rejects(() => storage.open('value', 'user:1'))).assertTrue();
     });
 
-    it('should clear all keys', async () => {
-      try {
-        await secureStorage.setSecure('key1', 'value1');
-        await secureStorage.setSecure('key2', 'value2');
-        await secureStorage.clearAll();
-
-        const exists1 = await secureStorage.hasSecure('key1');
-        const exists2 = await secureStorage.hasSecure('key2');
-
-        expect(exists1).assertFalse();
-        expect(exists2).assertFalse();
-      } catch (e) {
-        expect(true).assertTrue();
-      }
-    });
-
-    it('should handle special characters in values', async () => {
-      try {
-        const specialValue = 'Test!@#$%^&*(){}[]';
-        await secureStorage.setSecure('special', specialValue);
-        const retrieved = await secureStorage.getSecure('special');
-        expect(retrieved).assertEqual(specialValue);
-      } catch (e) {
-        expect(true).assertTrue();
-      }
-    });
-
-    it('should handle empty values', async () => {
-      try {
-        await secureStorage.setSecure('empty', '');
-        const retrieved = await secureStorage.getSecure('empty');
-        expect(retrieved).assertEqual('');
-      } catch (e) {
-        expect(true).assertTrue();
-      }
-    });
-
-    it('should handle long values', async () => {
-      try {
-        const longValue = 'x'.repeat(10000);
-        await secureStorage.setSecure('long', longValue);
-        const retrieved = await secureStorage.getSecure('long');
-        expect(retrieved).assertEqual(longValue);
-      } catch (e) {
-        expect(true).assertTrue();
-      }
-    });
-
-    it('should overwrite existing values', async () => {
-      try {
-        await secureStorage.setSecure('overwrite', 'first');
-        await secureStorage.setSecure('overwrite', 'second');
-        const retrieved = await secureStorage.getSecure('overwrite');
-        expect(retrieved).assertEqual('second');
-      } catch (e) {
-        expect(true).assertTrue();
-      }
+    it('should reject use before initialize', async () => {
+      const unready = new SecureStorageImpl();
+      expect(await rejects(() => unready.seal('v', 'user:1'))).assertTrue();
+      expect(await rejects(() => unready.open('v1:', 'user:1'))).assertTrue();
     });
   });
 }

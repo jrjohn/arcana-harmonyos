@@ -7,7 +7,7 @@
 ![ArkTS](.github/badges/arkts-strict-mode-3178c6-f48e447b.svg)
 ![Architecture](.github/badges/architecture-clean-mvvm-purple-f2d3577d.svg)
 
-Tests: 559 jest tests run in CI · line coverage 72.6% of the jest-scoped files (measured 2026-12-10 with `tools/run-jest.sh`)
+Tests: 605 jest tests run in CI · line coverage 80.9% of the jest-scoped files (measured 2026-12-24 with `tools/run-jest.sh`)
 
 **Production-Grade HarmonyOS NEXT Application**
 
@@ -53,7 +53,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Pillar | Description |
 |--------|-------------|
 | **Clean Architecture** | Strict four-layer separation (Presentation/Domain/Data/Core) with zero cross-layer dependencies |
-| **Offline-First Design** | Local store (Preferences, via `UserLocalDataSource`) as source of truth with automatic background sync |
+| **Offline-First Design** | Local store (`IUserLocalDataSource`) as source of truth with automatic background sync |
 | **Type-Safe DI** | InversifyJS-style IoC container with decorators, lifecycle hooks, and compile-time validation |
 
 ---
@@ -99,7 +99,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 |--------|------------------|------------------|
 | Offline Support | Full offline-first with sync queue | Basic caching only |
 | Architecture Layers | 4 strict layers | 2-3 mixed layers |
-| Test Coverage | 72.6% lines of jest-scoped files (2026-12-10) | — |
+| Test Coverage | 80.9% lines of jest-scoped files (2026-12-24) | — |
 | DI Implementation | Full IoC container | Manual injection |
 | Type Safety | Strict mode compliant | Standard mode |
 
@@ -219,7 +219,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | **Architecture** | Textbook 4-layer Clean Architecture | Zero cross-layer dependencies |
 | **Offline** | Full offline-first with conflict resolution | Works completely offline |
 | **Type Safety** | Railway-oriented programming | Result<T,E>, sealed unions |
-| **Testing** | 559 jest tests in CI | `tools/run-jest.sh` |
+| **Testing** | 605 jest tests in CI | `tools/run-jest.sh` |
 | **ArkTS Innovation** | Creative language workarounds | Factory methods, builders |
 
 ### Known Limitations
@@ -253,7 +253,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 #### Offline-First Excellence
 | Strength | Description |
 |----------|-------------|
-| **Local-First Truth** | Local Preferences store as single source of truth (RelationalStore implementation is Experimental, not wired) |
+| **Local-First Truth** | One local store as single source of truth: RelationalStore, or Preferences until the migration has been verified |
 | **Optimistic Updates** | Instant UI response with background sync |
 | **Smart Sync Queue** | Pending operations with retry logic (max 3 attempts) |
 | **Conflict Resolution** | Last-Write-Wins with version tracking |
@@ -277,7 +277,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | **Background Workers** | WorkScheduler for persistent sync (survives app kills) |
 | **Multi-Level Caching** | Memory (LruCache) → Local DB → Network |
 | **CacheEventBus** | Cross-component cache invalidation coordination |
-| **HUKS Security** (Experimental) | `SecureStorage` (AES-256-GCM) implemented, not yet wired into the DI container |
+| **HUKS Security** | User email, name and avatar encrypted with AES-256-GCM before they are stored |
 
 </td>
 </tr>
@@ -390,15 +390,15 @@ const bucket: ValuesBucket = {
 - **Type-Safe Navigation** - Compile-time route validation with typed parameters
 
 ### Data Management
-- **Offline-First Strategy** - Local store (Preferences via `UserLocalDataSource`) as single source of truth
-- **Multi-Level Caching** - LRU cache (memory) + Preferences store (disk) + Network
-- **RelationalStore (SQLite) storage** (Experimental) - `RdbStoreManager` / `UserLocalDataSourceRdbImpl` and a Preferences→RDB migration exist but are only bound by the unused `ContainerInitializer`; the running app uses the Preferences store
+- **Offline-First Strategy** - One local store (`IUserLocalDataSource`, chosen in `AppContainer`) as single source of truth
+- **Multi-Level Caching** - LRU cache (memory) + local user store (disk) + Network
+- **RelationalStore (SQLite) storage** - The app stores users in SQLite (`UserLocalDataSourceRdbImpl`) and moves data from the earlier Preferences store once, keeping the old copy until the new one has been read back and compared. What was checked on a device and what was not: [Local storage and encryption](#local-storage-and-encryption)
 - **Background Sync** - WorkScheduler-based persistent sync with retry logic
 - **Optimistic Updates** - Immediate UI updates with background persistence
 
 ### Quality & Security
-- **Automated Tests in CI** - 559 jest tests; 72.6% line coverage of the jest-scoped files (measured 2026-12-10)
-- **HUKS Encryption** (Experimental) - `SecureStorage` (AES-256-GCM) is implemented but not bound in `AppContainer` and has no consumer yet
+- **Automated Tests in CI** - 605 jest tests; 80.9% line coverage of the jest-scoped files (measured 2026-12-24)
+- **HUKS Encryption** - User email, name and avatar are encrypted with AES-256-GCM (`SecureStorageImpl`) before they reach the database. Checked on one device, see [Local storage and encryption](#local-storage-and-encryption)
 - **ArkTS Strict Mode** - Full strict mode compliance with type safety
 - **Real-time Validation** - RFC-compliant validators with user-friendly errors
 
@@ -426,9 +426,9 @@ const bucket: ValuesBucket = {
 | Category | Technology |
 |----------|------------|
 | **Network** | @kit.NetworkKit (HTTP) |
-| **Database** | @kit.ArkData (Preferences; RelationalStore experimental) |
+| **Database** | @kit.ArkData (RelationalStore; Preferences for data not yet migrated) |
 | **Background** | WorkSchedulerExtensionAbility |
-| **Security** | @kit.UniversalKeystoreKit (HUKS, experimental) |
+| **Security** | @kit.UniversalKeystoreKit (HUKS) |
 | **Testing** | @ohos/hypium |
 
 </td>
@@ -490,7 +490,7 @@ entry/src/main/ets/
 │   │   ├── Container.ets             # IoC container implementation
 │   │   ├── decorators.ets            # @injectable, @inject, @postConstruct
 │   │   ├── tokens.ets                # Service identifiers (TYPES)
-│   │   ├── ContainerInitializer.ets  # App lifecycle management
+│   │   ├── AppContainer.ets          # Composition root, app lifecycle
 │   │   └── testing.ets               # Mock implementations
 │   ├── analytics/                    # Event & screen tracking
 │   ├── logging/                      # Logger service
@@ -505,9 +505,9 @@ entry/src/main/ets/
 │   │   ├── UserApiServiceImpl.ets    # HTTP implementation
 │   │   └── dto/                      # Data transfer objects
 │   ├── cache/                        # LRU cache with TTL
-│   ├── local/                        # Preferences store (wired) + RelationalStore (experimental)
+│   ├── local/                        # User stores and migration
 │   │   ├── RdbStoreManager.ets       # Database lifecycle
-│   │   ├── UserLocalDataSourceRdb.ets # User table operations
+│   │   ├── impl/                     # RelationalStore + earlier Preferences store
 │   │   └── DataMigration.ets         # Preferences → RDB migration
 │   └── repository/                   # Offline-first repository
 ├── domain/                            # Domain Layer (4 modules)
@@ -538,13 +538,13 @@ entry/src/main/ets/
 
 | Metric | Value |
 |--------|-------|
-| Source Files | 78 ETS files |
-| Source LOC | 21,974 lines |
-| Test Files | 37 ohosTest files + 2 jest files |
-| Test LOC (ohosTest) | 12,149 lines |
-| Tests run in CI (jest) | 559 |
+| Source Files | 71 ETS files |
+| Source LOC | 18,734 lines |
+| Test Files | 35 ohosTest files + 6 jest files |
+| Test LOC (ohosTest) | 11,485 lines |
+| Tests run in CI (jest) | 605 |
 
-Counted 2026-12-10 (`find entry/src/main -name '*.ets'`, `wc -l`).
+Counted 2026-12-24 (`find entry/src/main -name '*.ets'`, `wc -l`).
 
 ---
 
@@ -726,20 +726,59 @@ scheduler.schedule({
 
 ---
 
+## Local storage and encryption
+
+`AppContainer.openUserStore` decides at start-up which store the app uses:
+
+1. `DataMigration` checks whether the data of earlier versions has been moved. If so, the app uses
+   RelationalStore from then on.
+2. Otherwise it copies the users and the last sync time from Preferences into RelationalStore, reads
+   every record back, decrypts it and compares all fields.
+3. Only when everything matches does one Preferences flush record the migration as done and remove
+   the plain copy. If the app stops before that, the next start copies again from the beginning.
+4. If any step fails (no keystore, database error, a difference), **the app keeps using the
+   unencrypted Preferences store for that session**, logs the error and tries again on the next start.
+
+Email, names and avatar are stored as one encrypted value per user, bound to the user id. Id, sync
+status, sync error, timestamps and version are not encrypted, because paging and sync query them.
+Once the app uses RelationalStore, a value that cannot be encrypted is not stored and the operation
+returns a failure.
+
+**Verified on a device** (2026-12-24, HUAWEI Mate 60 Pro, OpenHarmony 6.1 / API 24, signed debug
+build installed over an earlier version with 12 users): all 12 users were migrated and the plain copy
+was removed; the emails were not readable in the database files pulled from the phone; a restart did
+not migrate again; after a cold start without network the list showed the decrypted names and emails;
+users created online and offline survived forced stops, and the offline one was synced later.
+
+**Not verified on a device:** a release build, an interruption in the middle of the migration, API 22
+itself (the minimum version), and editing or deleting users. CI covers interruption, edit and delete
+with stand-ins for the kits (`scripts/harmony-kits-fake.js`): the app's SQL runs on SQLite and the
+keystore stand-in follows the documented HUKS contract.
+
+### Personal data in the log
+
+hilog is written in every build type, so the app logs user ids but no email, name, avatar or search
+text. `HttpInterceptor` logs method, URL without parameter values, status and headers; API key,
+authorization and cookies are always masked. Bodies are logged only after an explicit
+`HttpInterceptor.configure({ logRequestBody: true, logResponseBody: true })`; do not ship that.
+`jest-tests/LogPrivacy.test.ts` uses the app and fails when any of this appears in the log.
+
+---
+
 ## Testing
 
 ### What CI runs
 
 The Jenkins "Jest Coverage" stage runs `tools/run-jest.sh` (copies `.ets` → `.ts`, runs jest with
-HarmonyOS kits shimmed). Measured 2026-12-10:
+HarmonyOS kits shimmed). Measured 2026-12-24:
 
 | | |
 |---|---|
-| Tests | 559 passed |
-| Line coverage | 72.6% of the files in `jest.config.js` `collectCoverageFrom` (domain + LruCache + API DTO/config) |
-| Suites in CI | domain models/validators, LruCache, DTO/config, DI decorators/types, BackgroundScheduler, SyncExecutor, SyncWorker, UserListViewModel, mocks, type-safe routes, repository optimistic writes |
+| Tests | 605 passed |
+| Line coverage | 80.9% of the files in `jest.config.js` `collectCoverageFrom` (domain, LruCache, API DTO/config, user stores, migration, encryption, AppContainer) |
+| Suites in CI | domain models/validators, LruCache, DTO/config, DI decorators/types, BackgroundScheduler, SyncExecutor, SyncWorker, UserListViewModel, mocks, type-safe routes, repository optimistic writes, secure storage, user store wiring and migration, no personal data in the log |
 
-Other suites under `entry/src/ohosTest` (RDB, SecureStorage, Container, some ViewModels,
+Other suites under `entry/src/ohosTest` (RdbStoreManager, Container, some ViewModels,
 integration) need a device/emulator (`hvigorw` + Hypium) and are **not** run by CI; several of
 them target APIs that have since changed.
 
@@ -821,11 +860,11 @@ Uses [reqres.in](https://reqres.in) as test backend:
 | Language | Kotlin | ArkTS |
 | ViewModel | Input/Output | Input/Output/Effect |
 | DI Framework | Hilt | InversifyJS-style IoC |
-| Database | Room | Preferences (RelationalStore experimental) |
+| Database | Room | RelationalStore, Preferences until migrated |
 | Network | Ktorfit | @kit.NetworkKit |
 | Background | WorkManager | WorkScheduler |
-| Caching | StateFlow + LRU | LruCache + Preferences |
-| Security | EncryptedPrefs | HUKS (AES-256-GCM, experimental) |
+| Caching | StateFlow + LRU | LruCache |
+| Security | EncryptedPrefs | HUKS (AES-256-GCM) |
 | Testing | JUnit + Mockito | Hypium (device) + jest (CI) |
 
 ---
@@ -847,7 +886,7 @@ Uses [reqres.in](https://reqres.in) as test backend:
 2. **Offline-First** - Works fully offline with sync queue
 3. **Type Safety** - Strict mode + Result types + sealed unions
 4. **Testable** - 70% test-to-source ratio with mocks
-5. **Production Ready** - Background workers, logging (HUKS encryption experimental)
+5. **Production Ready** - Background workers, logging, HUKS encryption
 
 ---
 

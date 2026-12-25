@@ -96,20 +96,8 @@ export default function RdbStoreManagerTest() {
       expect(UserColumns.ID).assertEqual('id');
     });
 
-    it('should have EMAIL column', () => {
-      expect(UserColumns.EMAIL).assertEqual('email');
-    });
-
-    it('should have FIRST_NAME column', () => {
-      expect(UserColumns.FIRST_NAME).assertEqual('first_name');
-    });
-
-    it('should have LAST_NAME column', () => {
-      expect(UserColumns.LAST_NAME).assertEqual('last_name');
-    });
-
-    it('should have AVATAR column', () => {
-      expect(UserColumns.AVATAR).assertEqual('avatar');
+    it('should have the sealed PERSONAL_DATA column', () => {
+      expect(UserColumns.PERSONAL_DATA).assertEqual('personal_data');
     });
 
     it('should have SYNC_STATUS column', () => {
