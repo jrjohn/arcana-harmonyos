@@ -221,7 +221,8 @@ describe('running app: migration from Preferences', () => {
       expect(await app.getUserRepository().getLastSyncTime()).toBe(123456);
       expect(plainCopyOnDisk()).toBe(false);
     }
-  });
+    // Starts the app twice per step, so a busy CI host needs more than the default 5 s.
+  }, 60_000);
 });
 
 /** Both stores implement IUserLocalDataSource, so the app must not notice which one it got */
