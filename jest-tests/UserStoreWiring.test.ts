@@ -221,7 +221,8 @@ describe('running app: migration from Preferences', () => {
       expect(await app.getUserRepository().getLastSyncTime()).toBe(123456);
       expect(plainCopyOnDisk()).toBe(false);
     }
-  });
+  // One full app launch per recorded step: runtime scales with step count, so the 5s default is too tight
+  }, 60_000);
 });
 
 /** Both stores implement IUserLocalDataSource, so the app must not notice which one it got */
