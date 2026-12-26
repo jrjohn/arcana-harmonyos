@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/jrjohn/arcana-harmonyos/compare/v1.4.0...v1.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* deliver changes made without a working connection ([#75](https://github.com/jrjohn/arcana-harmonyos/issues/75)) ([3a4ebf9](https://github.com/jrjohn/arcana-harmonyos/commit/3a4ebf98ce6f1218eca60ef67e33a5dc5cc9eda2))
+
 ## [1.4.0](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.9...v1.4.0) (2026-12-25)
 
 
