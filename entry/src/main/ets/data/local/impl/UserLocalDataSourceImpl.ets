@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { LocalUser, SyncStatus, LocalUserImpl } from '../../../domain/models/User';
 import { Result, ResultFactory } from '../../../domain/models/Result';
 import { AppError, AppErrorFactory } from '../../../domain/models/AppError';
+import { PendingChange, PendingOperation } from '../../../domain/models/PendingChange';
 import { IUserLocalDataSource } from '../../../core/di/interfaces';
 import { parseJson } from '../../../core/utils/Json';
 import { Logger } from '../../../core/logging/Logger';
@@ -124,7 +125,7 @@ export class UserLocalDataSourceImpl implements IUserLocalDataSource {
       const startIndex = (page - 1) * perPage;
       const endIndex = startIndex + perPage;
       const pageUsers = users
-        .filter(u => u.syncStatus !== SyncStatus.PENDING_DELETE)
+        .filter(u => PendingChange.operationOf(u) !== PendingOperation.DELETE)
         .slice(startIndex, endIndex);
 
       Logger.d(TAG, `Retrieved ${pageUsers.length} users for page ${page}`);
@@ -279,7 +280,7 @@ export class UserLocalDataSourceImpl implements IUserLocalDataSource {
   async getUserCount(): Promise<Result<number, AppError>> {
     try {
       const users = await this.getAllUsersInternal();
-      const count = users.filter(u => u.syncStatus !== SyncStatus.PENDING_DELETE).length;
+      const count = users.filter(u => PendingChange.operationOf(u) !== PendingOperation.DELETE).length;
       return ResultFactory.success(count);
     } catch (error) {
       Logger.e(TAG, `Failed to get user count: ${error}`);

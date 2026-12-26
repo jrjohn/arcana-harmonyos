@@ -8,6 +8,7 @@ import { LoadingView, InlineLoading } from '../presentation/components/LoadingVi
 import { ErrorView } from '../presentation/components/ErrorView';
 import { EmptyView } from '../presentation/components/EmptyView';
 import { OfflineBanner, SyncingBanner } from '../presentation/components/OfflineBanner';
+import { RefusedChangesCard } from '../presentation/components/RefusedChangesCard';
 import { SearchBar } from '../presentation/components/SearchBar';
 import { Logger } from '../core/logging/Logger';
 
@@ -58,7 +59,8 @@ struct MainPage {
     filteredUsers: [],
     isOffline: false,
     syncState: { isSyncing: false, pendingCount: 0, lastSyncTime: undefined, lastSyncError: undefined },
-    isEmpty: true
+    isEmpty: true,
+    refusedChanges: []
   };
   @State private searchText: string = '';
   @State private refreshing: boolean = false;
@@ -522,6 +524,18 @@ struct MainPage {
         OfflineBanner({ pendingSyncCount: this.userListState.syncState.pendingCount })
       } else if (this.userListState.syncState.isSyncing) {
         SyncingBanner()
+      }
+
+      if (this.userListState.refusedChanges.length > 0) {
+        RefusedChangesCard({
+          changes: this.userListState.refusedChanges,
+          onResend: () => {
+            this.userListViewModel?.onEvent({ type: 'ResendRefusedChanges' });
+          },
+          onDiscard: () => {
+            this.userListViewModel?.onEvent({ type: 'DiscardRefusedChanges' });
+          }
+        })
       }
 
       // Content

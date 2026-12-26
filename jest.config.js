@@ -48,6 +48,11 @@ module.exports = {
     'entry/src/main/ets/data/local/**/*.ts',
     'entry/src/main/ets/core/security/**/*.ts',
     'entry/src/main/ets/core/di/AppContainer.ts',
+    // Offline changes, run by jest-tests/OfflineChanges.test.ts through AppContainer
+    'entry/src/main/ets/data/repository/UserRepositoryImpl.ts',
+    'entry/src/main/ets/data/api/UserApiService.ts',
+    'entry/src/main/ets/core/sync/SyncManager.ts',
+    'entry/src/main/ets/presentation/viewmodel/UserListViewModel.ts',
   ],
   coverageReporters: ['lcov', 'text-summary'],
   coverageDirectory: 'coverage/jest',

@@ -15,12 +15,13 @@ class InMemoryLocal {
   async saveUser(u: LocalUser) { this.users.set(u.id, u); return new Success(u); }
   async getUserById(id: number) { return new Success(this.users.get(id)); }
   async deleteUser(id: number) { this.users.delete(id); return new Success(undefined); }
+  async getPendingSyncUsers() { return new Success([...this.users.values()].filter((u) => LocalUserImpl.needsSync(u))); }
 }
 
 function makeRepo(online: boolean) {
   const repo = new UserRepositoryImpl({} as never);
   const local = new InMemoryLocal();
-  const fail = async () => new Failure(AppErrorFactory.apiNotFound('network down'));
+  const fail = async () => new Failure(AppErrorFactory.networkError('network down'));
   const api = { createUser: jest.fn(fail), updateUser: jest.fn(fail), deleteUser: jest.fn(fail) };
   (repo as unknown as { localDataSource: InMemoryLocal }).localDataSource = local;
   (repo as unknown as { apiService: typeof api }).apiService = api;

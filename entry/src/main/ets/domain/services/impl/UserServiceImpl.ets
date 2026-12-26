@@ -14,6 +14,7 @@ import {
   PaginatedUsers,
   LocalUser
 } from '../../models/User';
+import { RefusedChange } from '../../models/PendingChange';
 import { Result, Success, Failure } from '../../models/Result';
 import { AppError } from '../../models/AppError';
 import { Logger } from '../../../core/logging/Logger';
@@ -105,5 +106,28 @@ export class UserServiceImpl implements IUserService {
     const pendingCount = successResult.value.length;
     Logger.d(TAG, `syncPendingChanges: ${pendingCount} items pending`);
     return new Success<number>(pendingCount);
+  }
+
+  /**
+   * Gets the changes the server refused.
+   */
+  async getRefusedChanges(): Promise<Result<RefusedChange[], AppError>> {
+    return this.userRepository.getRefusedChanges();
+  }
+
+  /**
+   * Sends the refused changes once more.
+   */
+  async resendRefusedChanges(): Promise<void> {
+    Logger.d(TAG, 'resendRefusedChanges');
+    await this.userRepository.resendRefusedChanges();
+  }
+
+  /**
+   * Gives up the refused changes.
+   */
+  async discardRefusedChanges(): Promise<void> {
+    Logger.d(TAG, 'discardRefusedChanges');
+    await this.userRepository.discardRefusedChanges();
   }
 }

@@ -214,7 +214,7 @@ export class LocalUserImpl implements LocalUser {
     avatar: string
   ): LocalUser {
     const now = Date.now();
-    const tempId = -Math.floor(Math.random() * 1000000); // NOSONAR javascript:S2245
+    const tempId = -1 - Math.floor(Math.random() * 1000000); // NOSONAR javascript:S2245
     return new LocalUserImpl(
       tempId,
       email,
@@ -222,7 +222,7 @@ export class LocalUserImpl implements LocalUser {
       lastName,
       avatar,
       SyncStatus.PENDING_CREATE,
-      `local_pending_${now}`,
+      `local_pending_${now}_${-tempId}`,
       now,
       now,
       0,
@@ -259,9 +259,34 @@ export class LocalUserImpl implements LocalUser {
       user.localId,
       user.createdAt,
       Date.now(),
-      user.syncAttempts,
-      user.syncError,
-      user.version  // Preserve version on delete
+      0,
+      undefined,
+      user.version + 1  // A newer change than the one that may be on its way to the server
+    );
+  }
+
+  /** The same local record with another content, id or sync state */
+  static withSync( // NOSONAR javascript:S107
+    record: LocalUser,
+    content: User,
+    syncStatus: SyncStatus,
+    syncAttempts: number,
+    syncError: string | undefined,
+    version: number
+  ): LocalUser {
+    return new LocalUserImpl(
+      content.id,
+      content.email,
+      content.firstName,
+      content.lastName,
+      content.avatar,
+      syncStatus,
+      record.localId,
+      record.createdAt,
+      Date.now(),
+      syncAttempts,
+      syncError,
+      version
     );
   }
 

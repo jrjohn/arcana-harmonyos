@@ -363,6 +363,34 @@
     {
       "name": "nav_settings",
       "value": "设置"
+    },
+    {
+      "name": "refused_title",
+      "value": "服务器未接受"
+    },
+    {
+      "name": "refused_hint",
+      "value": "这些更改仍保存在本设备上。您可以重新发送、修改该用户或放弃更改。"
+    },
+    {
+      "name": "refused_create",
+      "value": "新建 %1$s（%2$s）"
+    },
+    {
+      "name": "refused_update",
+      "value": "编辑 %1$s（%2$s）"
+    },
+    {
+      "name": "refused_delete",
+      "value": "删除 %1$s（%2$s）"
+    },
+    {
+      "name": "refused_resend",
+      "value": "重新发送"
+    },
+    {
+      "name": "refused_discard",
+      "value": "放弃"
     }
   ]
 }

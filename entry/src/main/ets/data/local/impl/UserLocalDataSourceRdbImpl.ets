@@ -15,6 +15,7 @@ import { parseJson } from '../../../core/utils/Json';
 import { Logger } from '../../../core/logging/Logger';
 import { LocalUser, SyncStatus, LocalUserImpl } from '../../../domain/models/User';
 import { Result, ResultFactory } from '../../../domain/models/Result';
+import { FAILED_DELETE } from '../../../domain/models/PendingChange';
 import { AppError, AppErrorFactory } from '../../../domain/models/AppError';
 import { RdbStoreManager, Tables, UserColumns, SyncMetadataColumns } from '../RdbStoreManager';
 
@@ -41,6 +42,10 @@ const USER_PLACEHOLDERS = '(?, ?, ?, ?, ?, ?, ?, ?, ?)';
 /** Server users in server order, then users created offline (negative ids) by creation time */
 const USER_ORDER = `ORDER BY ${UserColumns.ID} < 0, ` +
   `CASE WHEN ${UserColumns.ID} < 0 THEN ${UserColumns.CREATED_AT} ELSE ${UserColumns.ID} END, ${UserColumns.ID}`;
+
+/** Not waiting to be deleted; earlier versions stored a failed delete as SYNC_FAILED */
+const NOT_DELETED = `NOT (${UserColumns.SYNC_STATUS} = '${SyncStatus.PENDING_DELETE}' OR ` +
+  `(${UserColumns.SYNC_STATUS} = '${SyncStatus.SYNC_FAILED}' AND ${UserColumns.SYNC_ERROR} IS '${FAILED_DELETE}'))`;
 
 /**
  * The sealed part of a user
@@ -96,8 +101,8 @@ export class UserLocalDataSourceRdbImpl implements IUserLocalDataSource {
   async getUsersForPage(page: number, perPage: number): Promise<Result<LocalUser[], AppError>> {
     try {
       const users = await this.queryUsers(
-        `WHERE ${UserColumns.SYNC_STATUS} <> ? ${USER_ORDER} LIMIT ? OFFSET ?`,
-        [SyncStatus.PENDING_DELETE, perPage, (page - 1) * perPage]
+        `WHERE ${NOT_DELETED} ${USER_ORDER} LIMIT ? OFFSET ?`,
+        [perPage, (page - 1) * perPage]
       );
       return ResultFactory.success(users);
     } catch (error) {
@@ -128,8 +133,7 @@ export class UserLocalDataSourceRdbImpl implements IUserLocalDataSource {
   async getUserCount(): Promise<Result<number, AppError>> {
     try {
       const resultSet = await this.dbManager.getStore().querySql(
-        `SELECT COUNT(*) AS total FROM ${Tables.USERS} WHERE ${UserColumns.SYNC_STATUS} <> ?`,
-        [SyncStatus.PENDING_DELETE]
+        `SELECT COUNT(*) AS total FROM ${Tables.USERS} WHERE ${NOT_DELETED}`
       );
       try {
         resultSet.goToFirstRow();

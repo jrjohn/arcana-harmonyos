@@ -9,6 +9,7 @@ import { SyncState, SyncStateCallback, SyncUnsubscribeCallback } from '../sync/S
 import { LogLevel } from '../logging/Logger';
 import { AnalyticsProps, AnalyticsTimer } from '../analytics/AnalyticsService';
 import { User, CreateUserRequest, UpdateUserRequest, PaginatedUsers, LocalUser, SyncStatus } from '../../domain/models/User';
+import { RefusedChange, SendResult } from '../../domain/models/PendingChange';
 import { Result } from '../../domain/models/Result';
 import { AppError } from '../../domain/models/AppError';
 import { ValueUnsubscribe } from '../../data/cache/ObservableCache';
@@ -257,6 +258,28 @@ export interface IUserRepositoryService {
    * Searches users locally
    */
   searchUsers(query: string): Promise<Result<User[], AppError>>;
+
+  // ===== Unsent Changes =====
+
+  /**
+   * Sends all changes the server does not have yet, except refused ones
+   */
+  sendPendingChanges(): Promise<SendResult>;
+
+  /**
+   * Gets the changes the server refused; they are kept until resent or discarded
+   */
+  getRefusedChanges(): Promise<Result<RefusedChange[], AppError>>;
+
+  /**
+   * Sends the refused changes once more
+   */
+  resendRefusedChanges(): Promise<void>;
+
+  /**
+   * Gives up the refused changes and shows what the server has instead
+   */
+  discardRefusedChanges(): Promise<void>;
 
   // ===== Remote Operations =====
 

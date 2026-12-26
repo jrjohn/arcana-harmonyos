@@ -6,6 +6,7 @@
  * - huks does real AES-256-GCM and follows the documented contract: encryption returns
  *   ciphertext + 16-byte tag, decryption needs the tag as HUKS_TAG_AE_TAG.
  * - hilog keeps every line in device().logLines; http answers with device().respond.
+ * - connection reports device().online and the changes made with device().setOnline().
  *
  * What they cannot show: whether a real device accepts the same calls.
  *
@@ -27,8 +28,20 @@ class Device {
   log = [];
   /** Everything the app wrote to hilog, across restarts */
   logLines = [];
-  /** The server: receives (url, options), returns { status, body } or throws */
+  /** The server: receives (url, options), returns { status, body } (or a promise) or throws */
   respond = () => { throw new Error('no server'); };
+  /** Whether the system reports a network */
+  online = true;
+  networkHandlers = [];
+
+  /** @param notify false: the system reports nothing, the app has to ask */
+  setOnline(online, notify = true) {
+    this.online = online;
+    if (!notify) return;
+    const event = online ? 'netAvailable' : 'netLost';
+    this.networkHandlers.filter(([name]) => name === event).forEach(([, handler]) => handler());
+  }
+
   /** Called before every operation; throw to make it fail */
   onOperation = () => undefined;
 
@@ -41,6 +54,7 @@ class Device {
   restart() {
     this.memory.clear();
     this.sessions.clear();
+    this.networkHandlers = [];
     this.log = [];
     this.onOperation = () => undefined;
   }
@@ -220,10 +234,24 @@ const http = {
   RequestMethod: names(),
   createHttp: () => ({
     async request(url, options) {
-      const { status, body } = device().respond(url, options);
+      const { status, body } = await device().respond(url, options);
       return { responseCode: status, result: body, header: { 'set-cookie': 'session=server-cookie' } };
     },
     destroy() {},
+  }),
+};
+
+/** device().setOnline() is what the system tells the app; it says nothing about the server */
+const connection = {
+  NetBearType: names(),
+  NetCap: names(),
+  hasDefaultNet: async () => device().online,
+  getDefaultNet: async () => ({ netId: 1 }),
+  getNetCapabilities: async () => ({ bearerTypes: [], networkCap: [] }),
+  createNetConnection: () => ({
+    on(event, handler) { device().networkHandlers.push([event, handler]); },
+    register(done) { done(); },
+    unregister(done) { done(); },
   }),
 };
 
@@ -231,7 +259,7 @@ const http = {
 function harmonyKits() {
   // kit-mock.js is the file '@kit.*' maps to, so it is the one being replaced by this mock
   const generic = jest.requireActual('./kit-mock.js');
-  const fakes = { preferences, relationalStore, huks, cryptoFramework, util, hilog, http };
+  const fakes = { preferences, relationalStore, huks, cryptoFramework, util, hilog, http, connection };
   return new Proxy(fakes, {
     get: (target, name) => (typeof name === 'string' && name in target ? target[name] : generic[name]),
   });
