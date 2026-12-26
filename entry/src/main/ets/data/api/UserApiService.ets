@@ -7,7 +7,7 @@ import {
   UpdateUserResponseDto,
   UserDtoMapper
 } from './dto/UserDto';
-import { User, CreateUserRequest, UpdateUserRequest, PaginatedUsers } from '../../domain/models/User';
+import { User, UserImpl, CreateUserRequest, UpdateUserRequest, PaginatedUsers } from '../../domain/models/User';
 import { Result, ResultFactory } from '../../domain/models/Result';
 import { AppError, AppErrorFactory } from '../../domain/models/AppError';
 import { parseJson } from '../../core/utils/Json';
@@ -93,9 +93,8 @@ export class UserApiService {
         readTimeout: ApiConfig.TIMEOUT
       });
 
-      if (response.responseCode === HttpStatus.CREATED || response.responseCode === HttpStatus.OK) {
-        const data = parseJson<CreateUserResponseDto>(response.result as string, 'server response');
-        return ResultFactory.success(UserDtoMapper.createResponseToDomain(data, request));
+      if (this.isAccepted(response.responseCode)) {
+        return this.readCreatedUser(response.result as string, request);
       } else {
         return ResultFactory.failure(AppErrorFactory.fromHttpStatus(response.responseCode));
       }
@@ -120,11 +119,10 @@ export class UserApiService {
         readTimeout: ApiConfig.TIMEOUT
       });
 
-      if (response.responseCode === HttpStatus.OK) {
-        const data = parseJson<UpdateUserResponseDto>(response.result as string, 'server response');
-        return ResultFactory.success(UserDtoMapper.updateResponseToDomain(data, request));
+      if (this.isAccepted(response.responseCode)) {
+        return ResultFactory.success(this.readUpdatedUser(response.result as string, request));
       } else if (response.responseCode === HttpStatus.NOT_FOUND) {
-        return ResultFactory.failure(AppErrorFactory.apiNotFound(`User ${request.id}`));
+        return ResultFactory.failure(AppErrorFactory.fromHttpStatus(response.responseCode, `User ${request.id} not found`));
       } else {
         return ResultFactory.failure(AppErrorFactory.fromHttpStatus(response.responseCode));
       }
@@ -147,7 +145,7 @@ export class UserApiService {
         readTimeout: ApiConfig.TIMEOUT
       });
 
-      if (response.responseCode === HttpStatus.NO_CONTENT || response.responseCode === HttpStatus.OK) {
+      if (this.isAccepted(response.responseCode)) {
         return ResultFactory.success(undefined);
       } else if (response.responseCode === HttpStatus.NOT_FOUND) {
         return ResultFactory.failure(AppErrorFactory.apiNotFound(`User ${userId}`));
@@ -164,6 +162,37 @@ export class UserApiService {
    */
   destroy(): void {
     this.httpClient.destroy();
+  }
+
+  private isAccepted(status: number): boolean {
+    return status >= 200 && status < 300;
+  }
+
+  /**
+   * The server has created the user, so an answer without a usable id must not count as a
+   * connection problem: that would send the same user again and again.
+   */
+  private readCreatedUser(body: string, request: CreateUserRequest): Result<User, AppError> {
+    try {
+      const data = parseJson<CreateUserResponseDto>(body, 'server response');
+      const user = UserDtoMapper.createResponseToDomain(data, request);
+      if (Number.isInteger(user.id) && user.id > 0) {
+        return ResultFactory.success(user);
+      }
+    } catch {
+      // Reported below
+    }
+    return ResultFactory.failure(AppErrorFactory.parseError('created user without an id'));
+  }
+
+  /** The server has accepted the update; what the answer leaves out is what was sent */
+  private readUpdatedUser(body: string, request: UpdateUserRequest): User {
+    try {
+      const data = parseJson<UpdateUserResponseDto>(body, 'server response');
+      return UserDtoMapper.updateResponseToDomain(data, request);
+    } catch {
+      return UserImpl.create(request.id, request.email, request.firstName, request.lastName, request.avatar);
+    }
   }
 
   /**

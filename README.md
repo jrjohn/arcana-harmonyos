@@ -7,7 +7,7 @@
 ![ArkTS](.github/badges/arkts-strict-mode-3178c6-f48e447b.svg)
 ![Architecture](.github/badges/architecture-clean-mvvm-purple-f2d3577d.svg)
 
-Tests: 605 jest tests run in CI · line coverage 80.9% of the jest-scoped files (measured 2026-12-24 with `tools/run-jest.sh`)
+Tests: 646 jest tests run in CI · line coverage 85.1% of the jest-scoped files (measured 2026-12-26 with `tools/run-jest.sh`)
 
 **Production-Grade HarmonyOS NEXT Application**
 
@@ -53,7 +53,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Pillar | Description |
 |--------|-------------|
 | **Clean Architecture** | Strict four-layer separation (Presentation/Domain/Data/Core) with zero cross-layer dependencies |
-| **Offline-First Design** | Local store (`IUserLocalDataSource`) as source of truth with automatic background sync |
+| **Offline-First Design** | Local store (`IUserLocalDataSource`) as source of truth; unsent changes are sent while the app runs, see [Offline changes](#offline-changes) |
 | **Type-Safe DI** | InversifyJS-style IoC container with decorators, lifecycle hooks, and compile-time validation |
 
 ---
@@ -97,9 +97,9 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 
 | Metric | Arcana HarmonyOS | Industry Average |
 |--------|------------------|------------------|
-| Offline Support | Full offline-first with sync queue | Basic caching only |
+| Offline Support | Offline reads and writes, unsent changes sent later | Basic caching only |
 | Architecture Layers | 4 strict layers | 2-3 mixed layers |
-| Test Coverage | 80.9% lines of jest-scoped files (2026-12-24) | — |
+| Test Coverage | 85.1% lines of jest-scoped files (2026-12-26) | — |
 | DI Implementation | Full IoC container | Manual injection |
 | Type Safety | Strict mode compliant | Standard mode |
 
@@ -175,8 +175,8 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Criterion | Score |
 |-----------|-------|
 | Offline Support | 9/10 |
-| Security (HUKS, not wired yet) | — |
-| Background Sync | 9/10 |
+| Security (HUKS encryption of personal data) | — |
+| Background Sync (experimental: sends nothing while the app is closed) | — |
 | Caching Strategy | 9/10 |
 | Network Handling | 8/10 |
 
@@ -189,12 +189,12 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Aspect | Arcana HarmonyOS | Arcana Android | iOS VIPER | Typical Apps |
 |--------|------------------|----------------|-----------|--------------|
 | **Architecture Grade** | A+ (9.5/10) | A+ (9.5/10) | A (8.5/10) | C (5/10) |
-| **Offline-First** | Full LWW Sync | Full LWW Sync | Manual | Cache Only |
+| **Offline-First** | Queued writes, last writer wins | Queued writes, last writer wins | Manual | Cache Only |
 | **DI Framework** | IoC Container | Hilt | Manual | None |
 | **Type Safety** | Strict Mode | Kotlin Strong | Swift Strong | Weak |
-| **Test Coverage** | 70% | 70% | 40% | 10-20% |
+| **Test Coverage** | 85.1% of the jest-scoped files | see its README | — | — |
 | **Error Handling** | Result<T,E> | Result<T,E> | throws | try/catch |
-| **Background Persistence** | WorkScheduler | WorkManager | BGTask | None |
+| **Background Persistence** | Experimental (WorkScheduler, sends nothing yet) | WorkManager | BGTask | None |
 | **Security** | AES-256-GCM | EncryptedPrefs | Keychain | SharedPrefs |
 
 ### Design Pattern Inventory
@@ -207,7 +207,6 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | **Observer/Reactive** | 9/10 | State/Effect subscriptions |
 | **Factory** | 8/10 | LocalUserFactory, immutable updates |
 | **Builder** | 8/10 | ApiEndpoint declarative API |
-| **Strategy** | 8/10 | ConflictResolver LWW |
 | **Singleton** | 8/10 | Logger, RdbStoreManager |
 | **Adapter** | 7/10 | DTO → Domain mapping |
 | **Unsubscribe** | 9/10 | Memory leak prevention |
@@ -217,9 +216,9 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Category | Key Strength | Evidence |
 |----------|-------------|----------|
 | **Architecture** | Textbook 4-layer Clean Architecture | Zero cross-layer dependencies |
-| **Offline** | Full offline-first with conflict resolution | Works completely offline |
+| **Offline** | Reading, creating, editing and deleting users work offline | `jest-tests/OfflineChanges.test.ts` |
 | **Type Safety** | Railway-oriented programming | Result<T,E>, sealed unions |
-| **Testing** | 605 jest tests in CI | `tools/run-jest.sh` |
+| **Testing** | 646 jest tests in CI | `tools/run-jest.sh` |
 | **ArkTS Innovation** | Creative language workarounds | Factory methods, builders |
 
 ### Known Limitations
@@ -254,10 +253,11 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Strength | Description |
 |----------|-------------|
 | **Local-First Truth** | One local store as single source of truth: RelationalStore, or Preferences until the migration has been verified |
-| **Optimistic Updates** | Instant UI response with background sync |
-| **Smart Sync Queue** | Pending operations with retry logic (max 3 attempts) |
-| **Conflict Resolution** | Last-Write-Wins with version tracking |
-| **Network Awareness** | Automatic sync trigger on connectivity restore |
+| **Optimistic Updates** | Stored on the device first, then sent |
+| **Smart Sync Queue** | Unsent changes are kept until the server has them; after a temporary failure again after 30 s, then slower, up to every 5 min |
+| **Conflicts** | Last writer wins: an unsent change is sent as it is and replaces what the server has, also when somebody else changed the user meanwhile. There is no conflict detection |
+| **Refused Changes** | A change the server refuses (4xx) is kept and shown in the list until the user sends it again or discards it |
+| **Network Awareness** | Unsent changes are sent when the connection returns, at app start and when the app comes to the foreground |
 
 </td>
 <td width="50%">
@@ -274,7 +274,7 @@ Arcana HarmonyOS is an **enterprise-grade reference implementation** showcasing 
 | Strength | Description |
 |----------|-------------|
 | **IoC Container** | InversifyJS-style DI with decorators and lifecycle hooks |
-| **Background Workers** | WorkScheduler for persistent sync (survives app kills) |
+| **Background Workers** | Experimental: `SyncWorker` is scheduled with WorkScheduler, but only writes a log line; it sends nothing while the app is closed |
 | **Multi-Level Caching** | Memory (LruCache) → Local DB → Network |
 | **CacheEventBus** | Cross-component cache invalidation coordination |
 | **HUKS Security** | User email, name and avatar encrypted with AES-256-GCM before they are stored |
@@ -393,11 +393,13 @@ const bucket: ValuesBucket = {
 - **Offline-First Strategy** - One local store (`IUserLocalDataSource`, chosen in `AppContainer`) as single source of truth
 - **Multi-Level Caching** - LRU cache (memory) + local user store (disk) + Network
 - **RelationalStore (SQLite) storage** - The app stores users in SQLite (`UserLocalDataSourceRdbImpl`) and moves data from the earlier Preferences store once, keeping the old copy until the new one has been read back and compared. What was checked on a device and what was not: [Local storage and encryption](#local-storage-and-encryption)
-- **Background Sync** - WorkScheduler-based persistent sync with retry logic
+- **Offline Changes** - Users created, edited or deleted without a connection are sent when it returns, while the app runs. See [Offline changes](#offline-changes)
+- **Refused Changes** - What the server refuses stays in the list until the user sends it again or discards it
+- **Background Sync (Experimental)** - `SyncWorker` is scheduled with WorkScheduler but does not send anything yet
 - **Optimistic Updates** - Immediate UI updates with background persistence
 
 ### Quality & Security
-- **Automated Tests in CI** - 605 jest tests; 80.9% line coverage of the jest-scoped files (measured 2026-12-24)
+- **Automated Tests in CI** - 646 jest tests; 85.1% line coverage of the jest-scoped files (measured 2026-12-26)
 - **HUKS Encryption** - User email, name and avatar are encrypted with AES-256-GCM (`SecureStorageImpl`) before they reach the database. Checked on one device, see [Local storage and encryption](#local-storage-and-encryption)
 - **ArkTS Strict Mode** - Full strict mode compliance with type safety
 - **Real-time Validation** - RFC-compliant validators with user-friendly errors
@@ -538,13 +540,13 @@ entry/src/main/ets/
 
 | Metric | Value |
 |--------|-------|
-| Source Files | 71 ETS files |
-| Source LOC | 18,734 lines |
-| Test Files | 35 ohosTest files + 6 jest files |
-| Test LOC (ohosTest) | 11,485 lines |
-| Tests run in CI (jest) | 605 |
+| Source Files | 72 ETS files |
+| Source LOC | 18,961 lines |
+| Test Files | 35 ohosTest files + 7 jest files |
+| Test LOC (ohosTest) | 11,507 lines |
+| Tests run in CI (jest) | 646 |
 
-Counted 2026-12-24 (`find entry/src/main -name '*.ets'`, `wc -l`).
+Counted 2026-12-26 (`find entry/src/main -name '*.ets'`, `wc -l`).
 
 ---
 
@@ -681,18 +683,18 @@ const repo = container.get<IUserRepository>(TYPES.UserRepository);
 └─────────────────────────┬───────────────────────────────────────┘
                           ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                  2. BACKGROUND SYNC                              │
-│     SyncManager queues operation for network sync                │
+│                  2. SEND (while the app runs)                    │
+│     The user row itself is the queue (users.sync_status)         │
 └─────────────────────────┬───────────────────────────────────────┘
                           ▼
 ┌────────────────────┬────────────────────────────────────────────┐
 │   ONLINE           │              OFFLINE                        │
 │   ▼                │              ▼                              │
-│   Sync to API      │              Queue in sync_metadata         │
+│   Sync to API      │              Stays in users.sync_status     │
 │   ▼                │              ▼                              │
 │   SUCCESS: mark    │              Wait for network               │
 │   SYNCED           │              ▼                              │
-│                    │              On restore: retry all pending  │
+│                    │              On restore: send all pending   │
 └────────────────────┴────────────────────────────────────────────┘
 ```
 
@@ -704,25 +706,39 @@ const repo = container.get<IUserRepository>(TYPES.UserRepository);
 | `PENDING_CREATE` | Local create waiting for sync |
 | `PENDING_UPDATE` | Local update waiting for sync |
 | `PENDING_DELETE` | Local delete waiting for sync |
-| `SYNC_FAILED` | Sync attempted but failed (will retry) |
+| `SYNC_FAILED` | Only in data of version 1.0.0; read as the operation that had failed |
+
+A pending row whose `sync_error` starts with `refused: ` was refused by the server and is not sent
+again by itself.
+
+### Offline changes
+
+`jest-tests/OfflineChanges.test.ts` starts the real `AppContainer` with the real network code against
+a fake server and checks this table.
+
+| Situation | What happens |
+|---|---|
+| No connection, server not reachable, or HTTP 408, 425, 429, 5xx | The change stays on the device and is sent when the connection returns, at app start, when the app comes to the foreground, when the first page of the list is loaded, and on a timer (30 s, doubling to 5 min) |
+| The server refuses the change (other 4xx) | The screen reports it. The change is kept, listed above the users and not sent again by itself. "Send again" repeats it, editing the user replaces it, "Discard" gives it up and loads the server's version |
+| A deletion fails | It stays a deletion; the user does not come back. 404 and 410 count as deleted |
+| The list is refreshed while changes are unsent | Unsent changes win over the server's data on this device |
+| Somebody else changed the same user | Last writer wins: the whole user is replaced, without a warning |
+| Several changes of one user | Only the latest state is sent; a user created and deleted offline is never sent |
+| The answer to a creation is lost | The user is created again: the API has no idempotency key, so the server can end up with two |
+| The app is closed | Nothing is sent until it is opened again |
+| Update from version 1.0.0 | Its unsent changes are kept and sent, including those it had given up after three attempts. A failed deletion that 1.0.0 had already repeated as an update cannot be recovered |
+
+Not verified on a device: the refused-changes list, and sending on a real connection change.
+
+The default API (`reqres.in`) is a demo that accepts writes but does not store them, so the old values
+come back with the next refresh. Point the app at a real backend to keep changes.
 
 ### Background Scheduler
 
-```typescript
-enum WorkType {
-  SYNC = 'sync',              // Every 15 minutes
-  CACHE_CLEANUP = 'cleanup',  // Every 60 minutes
-  ANALYTICS_UPLOAD = 'analytics', // Every 30 minutes
-}
-
-// Automatic scheduling with constraints
-scheduler.schedule({
-  type: WorkType.SYNC,
-  intervalMinutes: 15,
-  requireNetwork: true,
-  persist: true  // Survives app restart
-});
-```
+**Experimental.** `BackgroundScheduler.schedulePeriodicWork(config)` registers work with
+WorkScheduler; the configurations are in `DEFAULT_WORK_CONFIGS`. When the system starts `SyncWorker`,
+`SyncExecutor.executePendingSync()` writes a log line and returns 0: it has no access to the user
+store yet. Unsent changes are sent by `SyncManager` while the app runs.
 
 ---
 
@@ -770,13 +786,13 @@ authorization and cookies are always masked. Bodies are logged only after an exp
 ### What CI runs
 
 The Jenkins "Jest Coverage" stage runs `tools/run-jest.sh` (copies `.ets` → `.ts`, runs jest with
-HarmonyOS kits shimmed). Measured 2026-12-24:
+HarmonyOS kits shimmed). Measured 2026-12-26:
 
 | | |
 |---|---|
-| Tests | 605 passed |
-| Line coverage | 80.9% of the files in `jest.config.js` `collectCoverageFrom` (domain, LruCache, API DTO/config, user stores, migration, encryption, AppContainer) |
-| Suites in CI | domain models/validators, LruCache, DTO/config, DI decorators/types, BackgroundScheduler, SyncExecutor, SyncWorker, UserListViewModel, mocks, type-safe routes, repository optimistic writes, secure storage, user store wiring and migration, no personal data in the log |
+| Tests | 646 passed |
+| Line coverage | 85.1% of the files in `jest.config.js` `collectCoverageFrom` (domain, LruCache, API DTO/config, user stores, migration, encryption, AppContainer, user repository, user API, SyncManager, UserListViewModel) |
+| Suites in CI | domain models/validators, LruCache, DTO/config, DI decorators/types, BackgroundScheduler, SyncExecutor, SyncWorker, UserListViewModel, mocks, type-safe routes, repository optimistic writes, secure storage, user store wiring and migration, no personal data in the log, offline changes |
 
 Other suites under `entry/src/ohosTest` (RdbStoreManager, Container, some ViewModels,
 integration) need a device/emulator (`hvigorw` + Hypium) and are **not** run by CI; several of
@@ -883,10 +899,10 @@ Uses [reqres.in](https://reqres.in) as test backend:
 ### Architecture Strengths
 
 1. **Complete Separation** - Zero cross-layer dependencies
-2. **Offline-First** - Works fully offline with sync queue
+2. **Offline-First** - Works offline; unsent changes are kept until the server has them
 3. **Type Safety** - Strict mode + Result types + sealed unions
-4. **Testable** - 70% test-to-source ratio with mocks
-5. **Production Ready** - Background workers, logging, HUKS encryption
+4. **Testable** - 646 jest tests run in CI
+5. **Infrastructure** - Logging without personal data, HUKS encryption
 
 ---
 

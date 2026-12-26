@@ -375,6 +375,34 @@
     {
       "name": "error_occurred",
       "value": "An error occurred"
+    },
+    {
+      "name": "refused_title",
+      "value": "Not accepted by the server"
+    },
+    {
+      "name": "refused_hint",
+      "value": "These changes are still on this device. Send them again, edit the user, or discard them."
+    },
+    {
+      "name": "refused_create",
+      "value": "New user %1$s (%2$s)"
+    },
+    {
+      "name": "refused_update",
+      "value": "Edit of %1$s (%2$s)"
+    },
+    {
+      "name": "refused_delete",
+      "value": "Deletion of %1$s (%2$s)"
+    },
+    {
+      "name": "refused_resend",
+      "value": "Send again"
+    },
+    {
+      "name": "refused_discard",
+      "value": "Discard"
     }
   ]
 }

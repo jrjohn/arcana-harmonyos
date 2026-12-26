@@ -247,6 +247,34 @@
     {
       "name": "created_by",
       "value": "%s が作成"
+    },
+    {
+      "name": "refused_title",
+      "value": "サーバーに受け付けられませんでした"
+    },
+    {
+      "name": "refused_hint",
+      "value": "これらの変更はこの端末に残っています。再送信、ユーザーの編集、または破棄ができます。"
+    },
+    {
+      "name": "refused_create",
+      "value": "%1$s の作成（%2$s）"
+    },
+    {
+      "name": "refused_update",
+      "value": "%1$s の編集（%2$s）"
+    },
+    {
+      "name": "refused_delete",
+      "value": "%1$s の削除（%2$s）"
+    },
+    {
+      "name": "refused_resend",
+      "value": "再送信"
+    },
+    {
+      "name": "refused_discard",
+      "value": "破棄"
     }
   ]
 }

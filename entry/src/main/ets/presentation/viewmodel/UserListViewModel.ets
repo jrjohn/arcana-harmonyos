@@ -1,5 +1,6 @@
 import { BaseViewModel, BaseInput, BaseState, BaseEffect } from './BaseViewModel';
 import { User, PaginatedUsers } from '../../domain/models/User';
+import { RefusedChange } from '../../domain/models/PendingChange';
 import { ISyncManager, IAnalyticsService, AnalyticsProps } from '../../core/di/interfaces';
 import { IUserService } from '../../domain/services/UserService';
 import { SyncUnsubscribeCallback, SyncState } from '../../core/sync/SyncManager';
@@ -66,6 +67,14 @@ export interface UserChangedInput extends BaseInput {
   type: 'UserChanged';
 }
 
+export interface ResendRefusedChangesInput extends BaseInput {
+  type: 'ResendRefusedChanges';
+}
+
+export interface DiscardRefusedChangesInput extends BaseInput {
+  type: 'DiscardRefusedChanges';
+}
+
 export type UserListInput =
   | LoadUsersInput
   | LoadNextPageInput
@@ -78,7 +87,9 @@ export type UserListInput =
   | TriggerSyncInput
   | RetryLoadInput
   | ConfirmDeleteUserInput
-  | UserChangedInput;
+  | UserChangedInput
+  | ResendRefusedChangesInput
+  | DiscardRefusedChangesInput;
 
 // ===== State =====
 
@@ -93,6 +104,8 @@ export interface UserListState extends BaseState {
   isOffline: boolean;
   syncState: SyncState;
   isEmpty: boolean;
+  /** Changes the server refused; the user decides what happens to them */
+  refusedChanges: RefusedChange[];
 }
 
 // ===== Effects =====
@@ -157,7 +170,8 @@ export class UserListViewModel extends BaseViewModel<UserListInput, UserListStat
       filteredUsers: [],
       isOffline: false,
       syncState: syncManager.getState(),
-      isEmpty: true
+      isEmpty: true,
+      refusedChanges: []
     });
 
     this.userService = userService;
@@ -188,6 +202,7 @@ export class UserListViewModel extends BaseViewModel<UserListInput, UserListStat
     this.syncUnsubscribe = this.syncManager.subscribe((state) => {
       this._state.syncState = state;
       this.notifyStateChangeInternal();
+      this.loadRefusedChanges();
     });
 
     // Subscribe to cache events for auto-refresh
@@ -244,7 +259,8 @@ export class UserListViewModel extends BaseViewModel<UserListInput, UserListStat
       filteredUsers: this._state.filteredUsers,
       isOffline: this._state.isOffline,
       syncState: this._state.syncState,
-      isEmpty: this._state.isEmpty
+      isEmpty: this._state.isEmpty,
+      refusedChanges: this._state.refusedChanges
     };
     return copy;
   }
@@ -349,6 +365,14 @@ export class UserListViewModel extends BaseViewModel<UserListInput, UserListStat
 
       case 'ConfirmDeleteUser':
         this.handleDeleteUser(input.userId);
+        break;
+
+      case 'ResendRefusedChanges':
+        this.resendRefusedChanges();
+        break;
+
+      case 'DiscardRefusedChanges':
+        this.discardRefusedChanges();
         break;
 
       case 'UserChanged':
@@ -518,10 +542,44 @@ export class UserListViewModel extends BaseViewModel<UserListInput, UserListStat
   }
 
   /**
+   * Loads the changes the server refused
+   */
+  private async loadRefusedChanges(): Promise<void> {
+    const result = await this.userService.getRefusedChanges();
+    if (result.isSuccess) {
+      const refused = (result as Success<RefusedChange[]>).value;
+      if (refused.length > 0 || this._state.refusedChanges.length > 0) {
+        this._state.refusedChanges = refused;
+        this.notifyStateChangeInternal();
+      }
+    }
+  }
+
+  private async resendRefusedChanges(): Promise<void> {
+    this.analytics.trackEvent('refused_changes_resent');
+    await this.userService.resendRefusedChanges();
+    await this.loadRefusedChanges();
+  }
+
+  private async discardRefusedChanges(): Promise<void> {
+    this.analytics.trackEvent('refused_changes_discarded');
+    await this.userService.discardRefusedChanges();
+    await this.loadRefusedChanges();
+  }
+
+  /**
    * Handles confirmed user deletion (via Input event)
    */
   private async handleDeleteUser(userId: number): Promise<void> {
     this.analytics.trackEvent('delete_user_confirmed', AnalyticsProps.of('userId', userId));
+
+    const result = await this.userService.deleteUser(userId);
+    if (result.isFailure) {
+      const error = (result as Failure<AppError>).error;
+      const errorEffect: ShowErrorEffect = { type: 'ShowError', message: error.userMessage };
+      this.emitEffect(errorEffect);
+      return;
+    }
 
     // Remove from local list
     const updatedUsers: User[] = [];

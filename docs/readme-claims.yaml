@@ -67,17 +67,33 @@ claims:
       - jest-tests/UserStoreWiring.test.ts
       - moves every field, encrypts it and then removes the plain copy
       - loses nothing when the process dies before any single step
-  - id: background-sync
-    readme: "WorkScheduler-based persistent sync with retry logic"
+  - id: offline-changes
+    readme: "Users created, edited or deleted without a connection are sent when it returns, while the app runs"
     wired:
-      - symbol: BackgroundScheduler
-        from: entry/src/main/ets/core/sync/SyncManager.ets
       - symbol: SyncManager
         from: entry/src/main/ets/core/di/AppContainer.ets
+      - symbol: sendPendingChanges
+        from: entry/src/main/ets/core/sync/SyncManager.ets
     tests:
-      - entry/src/ohosTest/ets/test/data/BackgroundScheduler.test.ets
-      - entry/src/ohosTest/ets/test/workers/SyncWorker.test.ets
-      - entry/src/ohosTest/ets/test/data/SyncExecutor.test.ets
+      - jest-tests/OfflineChanges.test.ts
+      - sends an offline edit with every field when the connection returns
+      - server data does not overwrite unsent changes
+      - survive the upgrade and are sent
+  - id: refused-changes
+    readme: "What the server refuses stays in the list until the user sends it again or discards it"
+    wired:
+      - symbol: resendRefusedChanges
+        from: entry/src/main/ets/presentation/viewmodel/UserListViewModel.ets
+      - symbol: discardRefusedChanges
+        from: entry/src/main/ets/presentation/viewmodel/UserListViewModel.ets
+    tests:
+      - jest-tests/OfflineChanges.test.ts
+      - the list screen shows them, sends them again and discards them
+  - id: background-sync
+    # Scheduled, but SyncExecutor only writes a log line
+    readme: "Background Sync (Experimental)"
+    status: experimental
+    tests: []
   - id: optimistic-updates
     readme: "Immediate UI updates with background persistence"
     wired:
@@ -88,7 +104,7 @@ claims:
       - offline update applies immediately
       - offline delete succeeds and marks the row pending_delete
   - id: tests-in-ci
-    readme: "605 jest tests; 80.9% line coverage"
+    readme: "646 jest tests; 85.1% line coverage"
     wired:
       - symbol: UserValidator
     tests:

@@ -10,11 +10,13 @@ import {
   UserListEffect
 } from '../../../../main/ets/presentation/viewmodel/UserListViewModel';
 import { User, UserImpl, PaginatedUsers } from '../../../../main/ets/domain/models/User';
+import { RefusedChange } from '../../../../main/ets/domain/models/PendingChange';
 import { Result, ResultFactory, Success, Failure } from '../../../../main/ets/domain/models/Result';
 import { AppError, AppErrorFactory } from '../../../../main/ets/domain/models/AppError';
 
 // Mock Repository
 class MockUserRepository {
+  refused: RefusedChange[] = [];
   private users: User[] = [];
   private shouldFail = false;
   private errorMessage = 'Mock error';
@@ -69,6 +71,16 @@ class MockUserRepository {
 
     this.users = this.users.filter(u => u.id !== userId);
     return ResultFactory.success(undefined);
+  }
+
+  async getRefusedChanges(): Promise<Result<RefusedChange[], AppError>> {
+    return ResultFactory.success(this.refused);
+  }
+
+  async resendRefusedChanges(): Promise<void> { /* the server refuses them again */ }
+
+  async discardRefusedChanges(): Promise<void> {
+    this.refused = [];
   }
 }
 

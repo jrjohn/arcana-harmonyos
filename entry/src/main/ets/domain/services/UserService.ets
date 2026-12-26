@@ -1,4 +1,5 @@
 import { User, CreateUserRequest, UpdateUserRequest, PaginatedUsers, LocalUser } from '../models/User';
+import { RefusedChange } from '../models/PendingChange';
 import { Result } from '../models/Result';
 import { AppError } from '../models/AppError';
 
@@ -62,6 +63,18 @@ export interface IUserService {
    * @returns Number of successfully synced items
    */
   syncPendingChanges(): Promise<Result<number, AppError>>;
+
+  /**
+   * Gets the changes the server refused
+   * @returns Changes kept on this device until resent or discarded
+   */
+  getRefusedChanges(): Promise<Result<RefusedChange[], AppError>>;
+
+  /** Sends the refused changes once more */
+  resendRefusedChanges(): Promise<void>;
+
+  /** Gives up the refused changes and shows what the server has instead */
+  discardRefusedChanges(): Promise<void>;
 }
 
 /**

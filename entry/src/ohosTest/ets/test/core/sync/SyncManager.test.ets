@@ -12,6 +12,7 @@ import {
 } from '../../../../../main/ets/core/sync/SyncManager';
 import { Result, ResultFactory } from '../../../../../main/ets/domain/models/Result';
 import { User, LocalUser, SyncStatus, UserImpl, LocalUserImpl } from '../../../../../main/ets/domain/models/User';
+import { SendResult } from '../../../../../main/ets/domain/models/PendingChange';
 import { AppError, AppErrorFactory } from '../../../../../main/ets/domain/models/AppError';
 
 // Mock UserRepositoryImpl for testing
@@ -39,6 +40,15 @@ class MockUserRepository {
       return ResultFactory.failure(AppErrorFactory.networkError('Mock error'));
     }
     return ResultFactory.success(this.pendingUsers);
+  }
+
+  async sendPendingChanges(): Promise<SendResult> {
+    const result: SendResult = {
+      sentCount: this.shouldFail ? 0 : this.pendingUsers.length,
+      failedCount: this.shouldFail ? this.pendingUsers.length : 0,
+      refusedCount: 0
+    };
+    return result;
   }
 
   async setLastSyncTime(time: number): Promise<void> {

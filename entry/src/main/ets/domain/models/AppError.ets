@@ -218,20 +218,22 @@ export class AppErrorFactory {
   }
 
   static fromHttpStatus(status: number, message?: string): AppError { // NOSONAR javascript:S3776
-    if (status === 404) {
-      return new AppError(ErrorCode.API_NOT_FOUND, message ?? 'Not found');
+    const options: AppErrorOptions = { debugInfo: `HTTP ${status}` };
+    if (status === 404 || status === 410) {
+      return new AppError(ErrorCode.API_NOT_FOUND, message ?? 'Not found', undefined, options);
     } else if (status === 401) {
-      return new AppError(ErrorCode.API_UNAUTHORIZED, message ?? 'Unauthorized');
+      return new AppError(ErrorCode.API_UNAUTHORIZED, message ?? 'Unauthorized', undefined, options);
     } else if (status === 403) {
-      return new AppError(ErrorCode.API_FORBIDDEN, message ?? 'Forbidden');
+      return new AppError(ErrorCode.API_FORBIDDEN, message ?? 'Forbidden', undefined, options);
     } else if (status === 429) {
-      return new AppError(ErrorCode.API_RATE_LIMITED, message ?? 'Rate limited');
-    } else if (status >= 500) {
+      return new AppError(ErrorCode.API_RATE_LIMITED, message ?? 'Rate limited', undefined, options);
+    } else if (status >= 500 || status === 408 || status === 425) {
+      // Request Timeout and Too Early pass like a server error does: the same request may work later
       return AppErrorFactory.serverError(status, message);
     } else if (status >= 400) {
-      return new AppError(ErrorCode.NETWORK_CLIENT_ERROR, message ?? `Client error: ${status}`);
+      return new AppError(ErrorCode.NETWORK_CLIENT_ERROR, message ?? `Client error: ${status}`, undefined, options);
     }
-    return new AppError(ErrorCode.UNKNOWN, message ?? 'Unknown error');
+    return new AppError(ErrorCode.UNKNOWN, message ?? 'Unknown error', undefined, options);
   }
 
   static unknown(cause?: Error): AppError {
