@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.9...v1.4.0) (2026-12-25)
+
+
+### Features
+
+* **storage:** store users encrypted in RelationalStore and migrate Preferences data once ([#71](https://github.com/jrjohn/arcana-harmonyos/issues/71)) ([b53ea63](https://github.com/jrjohn/arcana-harmonyos/commit/b53ea63a71aaf3625af06ffc9734a51babe0a3e2))
+
 ## [1.3.9](https://github.com/jrjohn/arcana-harmonyos/compare/v1.3.8...v1.3.9) (2026-12-22)
 
 
